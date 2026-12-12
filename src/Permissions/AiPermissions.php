@@ -87,7 +87,7 @@ class AiPermissions {
 	 * @return bool 有効な形式か。
 	 */
 	public static function valid_key( $key ) {
-		return is_string( $key ) && ( in_array( $key, array( 'draft', 'live', 'publish', 'trash', 'term_write', 'term_delete', 'image' ), true ) || 1 === preg_match( '/^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:[-_][a-z0-9]+)*$/D', $key ) );
+		return is_string( $key ) && ( in_array( $key, array( 'draft', 'live', 'publish', 'trash', 'term_write', 'term_delete', 'image' ), true ) || 1 === preg_match( '/^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/D', $key ) );
 	}
 
 	/**

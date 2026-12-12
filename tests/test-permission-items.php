@@ -68,13 +68,18 @@ class PermissionItemsTest extends WP_UnitTestCase {
 		$cases   = array(
 			array(
 				'test_condition_name' => '正常なキーを登録できる',
-				'key'                 => 'sample/menu_edit',
+				'key'                 => 'sample/menu-edit',
 				'expected'            => true,
 			),
 			array(
 				'test_condition_name' => '別の操作も登録できる',
 				'key'                 => 'sample/menu-publish',
 				'expected'            => true,
+			),
+			array(
+				'test_condition_name' => '操作名のアンダースコアは拒否',
+				'key'                 => 'permission-fixture/publish_menu',
+				'expected'            => false,
 			),
 			array(
 				'test_condition_name' => '大文字のキーは拒否',
@@ -93,7 +98,7 @@ class PermissionItemsTest extends WP_UnitTestCase {
 			),
 			array(
 				'test_condition_name' => '重複を拒否',
-				'key'                 => 'sample/menu_edit',
+				'key'                 => 'sample/menu-edit',
 				'expected'            => false,
 			),
 		);
@@ -128,10 +133,41 @@ class PermissionItemsTest extends WP_UnitTestCase {
 		foreach ( $cases as $index => $case ) {
 			$this->assertSame( $case['expected'], true === $results[ $index ], $case['test_condition_name'] );
 		}
-		$this->assertWPError( $results[6] );
-		$this->assertWPError( $results[7] );
+		$this->assertWPError( $results[ count( $cases ) ] );
+		$this->assertWPError( $results[ count( $cases ) + 1 ] );
 		$this->assertSame( array( 'draft', 'live', 'publish', 'trash', 'term_write', 'term_delete', 'image' ), array_slice( array_keys( $items ), 0, 7 ) );
 		$this->assertWPError( Permissions::register_item( 'sample/outside', array() ) );
+	}
+
+	/**
+	 * Core の全予約キーを保存し、形式不正な外部キーを除去する。
+	 *
+	 * @return void
+	 */
+	public function test_valid_key() {
+		$user_id   = self::factory()->user->create();
+		$core_keys = array( 'draft', 'live', 'publish', 'trash', 'term_write', 'term_delete', 'image' );
+
+		// 保存時と読み込み時の両方で予約キーを保持する.
+		AiPermissions::save( $user_id, 'select', array_merge( $core_keys, array( 'permission-fixture/publish_menu' ) ) );
+		$this->assertSame( $core_keys, get_user_meta( $user_id, AiPermissions::meta_key(), true )['allowed'] );
+		$this->assertSame( $core_keys, AiPermissions::get( $user_id )['allowed'] );
+		foreach ( $core_keys as $key ) {
+			$this->assertTrue( AiPermissions::valid_key( $key ), $key );
+			$this->assertTrue( Permissions::allows( $user_id, $key ), $key );
+		}
+
+		// 既存の保存値に不正な外部キーが混ざっていても読み捨てる.
+		update_user_meta(
+			$user_id,
+			AiPermissions::meta_key(),
+			array(
+				'version' => 1,
+				'mode'    => 'select',
+				'allowed' => array_merge( $core_keys, array( 'permission-fixture/publish_menu' ) ),
+			)
+		);
+		$this->assertSame( $core_keys, AiPermissions::get( $user_id )['allowed'] );
 	}
 
 	/**

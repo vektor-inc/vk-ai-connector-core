@@ -129,7 +129,7 @@ add_action( 'vk_ai_connector_core_permissions_init', static function () {
 
 登録しただけでは道具を止めません。自分のアビリティの `permission_callback` で WordPress の権限を先に確かめ、その最後で `Permissions::check( get_current_user_id(), 'my-plugin/publish-menu' )` を返してください。戻り値は `true|WP_Error`。真偽値だけ必要なら `Permissions::allows( $user_id, $key )` を使います。Core は他プラグインのアビリティを自動では包みません。未登録キーは常に拒否し、プロフィールで有効にする案内も出しません。
 
-キーは `<plugin>/<operation>`。プラグイン識別子は英小文字・数字の並びをハイフンで区切り、操作名はハイフンまたはアンダースコアで区切れます（先頭・末尾・連続区切り不可）。正規表現は `^[a-z0-9]+(?:-[a-z0-9]+)*/[a-z0-9]+(?:[-_][a-z0-9]+)*$`。`draft`, `live`, `publish`, `trash`, `term_write`, `term_delete`, `image` と `vk-ai-connector-core/` は予約です。グループ識別子は英小文字・数字をハイフンまたはアンダースコアで区切ります。Core のグループには追加できません。同じグループ識別子は同じ表示名を使い、他プラグインの項目は Core の後ろに登録順で並びます。
+キーは `<plugin>/<operation>`。プラグイン識別子と操作名は英小文字・数字の並びをハイフンで区切れます（先頭・末尾・連続区切り不可）。正規表現は `^[a-z0-9]+(?:-[a-z0-9]+)*/[a-z0-9]+(?:-[a-z0-9]+)*$`。`draft`, `live`, `publish`, `trash`, `term_write`, `term_delete`, `image` と `vk-ai-connector-core/` は予約です。グループ識別子は英小文字・数字をハイフンまたはアンダースコアで区切ります。Core のグループには追加できません。同じグループ識別子は同じ表示名を使い、他プラグインの項目は Core の後ろに登録順で並びます。
 
 表示文字列は登録側で翻訳して渡します。グループ名は対象の名詞、項目名は「メニューを公開する」のように目的語と動詞で書きます。補足は利用者が許すかを決めるのに必要な結果だけを 1〜2 文で書きます。キーの意味と `default_denied` の既定値は後から変えないでください。
 
