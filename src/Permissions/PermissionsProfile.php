@@ -23,12 +23,8 @@ class PermissionsProfile {
 		if ( is_network_admin() || ! current_user_can( 'edit_user', $user->ID ) ) {
 			return;
 		}
-		$settings     = AiPermissions::get( $user->ID );
-		$group_labels = array(
-			'Posts'  => __( 'Posts', 'vk-ai-connector-core' ),
-			'Images' => __( 'Images', 'vk-ai-connector-core' ),
-			'Terms'  => __( 'Categories and tags', 'vk-ai-connector-core' ),
-		);
+		$settings = AiPermissions::get( $user->ID );
+
 		// 離れて定義された項目も、対象ごとにまとめる.
 		$groups = array();
 		foreach ( AiPermissions::items() as $key => $item ) {
@@ -54,6 +50,38 @@ class PermissionsProfile {
 				<div class="vk-ai-permissions-option">
 					<label><input type="radio" name="vk_ai_permissions_mode" value="all" aria-describedby="vk-ai-permissions-all-description" <?php checked( $settings['mode'], 'all' ); ?> /><?php esc_html_e( 'Allow everything this user can do', 'vk-ai-connector-core' ); ?></label>
 					<p class="description" id="vk-ai-permissions-all-description"><?php esc_html_e( 'Future AI operations will also be allowed.', 'vk-ai-connector-core' ); ?></p>
+					<?php
+					$explicit_items = array_filter(
+						AiPermissions::items(),
+						static function ( $item ) {
+							return $item['default_denied'];
+						}
+					);
+					?>
+					<?php if ( $explicit_items ) : ?>
+						<div id="vk-ai-permissions-explicit">
+							<p><?php esc_html_e( 'The following operations remain unavailable until you enable them.', 'vk-ai-connector-core' ); ?></p>
+							<table class="widefat vk-ai-permissions-table">
+								<caption class="screen-reader-text"><?php esc_html_e( 'The following operations remain unavailable until you enable them.', 'vk-ai-connector-core' ); ?></caption>
+								<tbody>
+								<?php foreach ( $explicit_items as $key => $item ) : ?>
+									<?php $description_id = 'vk-ai-permissions-explicit-' . $key; ?>
+									<tr class="<?php echo $item['note'] ? 'has-note' : ''; ?>">
+										<th scope="row" id="<?php echo esc_attr( $description_id . '-group' ); ?>"><?php echo esc_html( $item['group_label'] ); ?></th>
+										<td class="vk-ai-permissions-operation"><label><input type="checkbox" name="vk_ai_permissions_explicit[]" value="<?php echo esc_attr( $key ); ?>" aria-describedby="<?php echo esc_attr( $description_id . '-group' . ( $item['note'] ? ' ' . $description_id . '-note' : '' ) ); ?>" <?php checked( in_array( $key, $settings['allowed'], true ) ); ?> /><span><?php echo esc_html( $item['label'] ); ?></span></label></td>
+										<td class="vk-ai-permissions-note">
+										<?php
+										if ( $item['note'] ) :
+											?>
+											<span id="<?php echo esc_attr( $description_id . '-note' ); ?>"><?php echo esc_html( $item['note'] ); ?></span>
+											<?php endif; ?>
+										</td>
+									</tr>
+								<?php endforeach; ?>
+								</tbody>
+							</table>
+						</div>
+					<?php endif; ?>
 				</div>
 				<div class="vk-ai-permissions-option">
 					<label><input type="radio" name="vk_ai_permissions_mode" value="select" aria-describedby="vk-ai-permissions-select-description" <?php checked( $settings['mode'], 'select' ); ?> /><?php esc_html_e( 'Choose operations to allow', 'vk-ai-connector-core' ); ?></label>
@@ -84,7 +112,7 @@ class PermissionsProfile {
 								?>
 								<tr class="<?php echo $item['note'] ? 'has-note' : ''; ?>">
 									<?php if ( $first ) : ?>
-										<th scope="rowgroup" rowspan="<?php echo esc_attr( count( $items ) ); ?>" id="<?php echo esc_attr( $group_id ); ?>"><?php echo esc_html( $group_labels[ $group ] ?? $group ); ?></th>
+										<th scope="rowgroup" rowspan="<?php echo esc_attr( count( $items ) ); ?>" id="<?php echo esc_attr( $group_id ); ?>"><?php echo esc_html( reset( $items )['group_label'] ); ?></th>
 										<?php $first = false; ?>
 									<?php endif; ?>
 									<td class="vk-ai-permissions-operation"><label><input type="checkbox" name="vk_ai_permissions_allowed[]" value="<?php echo esc_attr( $key ); ?>" aria-describedby="<?php echo esc_attr( $group_id . ( $item['note'] ? ' ' . $note_id : '' ) ); ?>" <?php checked( in_array( $key, $settings['allowed'], true ) ); ?> /><span><?php echo esc_html( $item['label'] ); ?></span></label></td>
@@ -118,8 +146,22 @@ class PermissionsProfile {
 		if ( ! wp_verify_nonce( $nonce, 'vk_ai_permissions_' . $user_id ) ) {
 			return;
 		}
-		$mode    = sanitize_key( wp_unslash( $_POST['vk_ai_permissions_mode'] ) );
-		$allowed = isset( $_POST['vk_ai_permissions_allowed'] ) && is_array( $_POST['vk_ai_permissions_allowed'] ) ? array_map( 'sanitize_key', wp_unslash( $_POST['vk_ai_permissions_allowed'] ) ) : array();
+		$mode = sanitize_key( wp_unslash( $_POST['vk_ai_permissions_mode'] ) );
+		// JS が無効でも、選択モード側の入力だけを採用する.
+		$field   = 'all' === $mode ? 'vk_ai_permissions_explicit' : 'vk_ai_permissions_allowed';
+		$allowed = isset( $_POST[ $field ] ) && is_array( $_POST[ $field ] ) ? wp_unslash( $_POST[ $field ] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- キー形式と登録一覧で直後に検証する。
+		$items   = AiPermissions::items();
+		$allowed = array_intersect( array_filter( $allowed, array( AiPermissions::class, 'valid_key' ) ), array_keys( $items ) );
+		if ( 'all' === $mode ) {
+			$allowed = array_filter(
+				$allowed,
+				static function ( $key ) use ( $items ) {
+					return $items[ $key ]['default_denied'];
+				}
+			);
+		}
+		// 無効化中のプラグインの設定は送信値で上書きしない.
+		$allowed = array_merge( array_diff( AiPermissions::get( $user_id )['allowed'], array_keys( $items ) ), $allowed );
 		AiPermissions::save( $user_id, $mode, $allowed );
 	}
 }

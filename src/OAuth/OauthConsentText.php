@@ -67,8 +67,10 @@ class OauthConsentText {
 	 * @internal
 	 */
 	public static function vk_ai_connector_core_get_consent_text() {
-		$allowed = array( __( 'Read posts (including drafts) and site information', 'vk-ai-connector-core' ) );
-		$denied  = array();
+		$allowed  = array( __( 'Read posts (including drafts) and site information', 'vk-ai-connector-core' ) );
+		$denied   = array();
+		$explicit = array();
+		$settings = \VektorInc\AiConnectorCore\Permissions\AiPermissions::get( get_current_user_id() );
 		foreach ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::items() as $key => $item ) {
 			// 許可画面では、分類の見出しがなくても対象が分かる文言にする.
 			$label = $item['label'];
@@ -79,6 +81,8 @@ class OauthConsentText {
 			}
 			if ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), $key ) ) {
 				$allowed[] = $label;
+			} elseif ( 'all' === $settings['mode'] && $item['default_denied'] ) {
+				$explicit[] = $label;
 			} else {
 				$denied[] = $label;
 			}
@@ -95,12 +99,14 @@ class OauthConsentText {
 			/* translators: %s: localized list of unavailable operations. */
 			$sentences[] = str_replace( '%', '%%', sprintf( __( 'This site does not allow the following operations: %s.', 'vk-ai-connector-core' ), implode( __( ', ', 'vk-ai-connector-core' ), $denied ) ) );
 		}
+		if ( $explicit ) {
+			/* translators: %s: operations requiring explicit permission. */
+			$sentences[] = str_replace( '%', '%%', sprintf( __( 'The following operations remain unavailable until enabled under AI Connections on your profile: %s.', 'vk-ai-connector-core' ), implode( __( ', ', 'vk-ai-connector-core' ), $explicit ) ) );
+		}
 		if ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), 'term_delete' ) ) {
 			$sentences[] = __( 'Deleting terms such as categories and tags cannot be undone.', 'vk-ai-connector-core' );
-			$sentences[] = __( 'It cannot permanently delete posts or images.', 'vk-ai-connector-core' );
-		} else {
-			$sentences[] = __( 'It cannot delete anything permanently.', 'vk-ai-connector-core' );
 		}
+		$sentences[] = __( 'It cannot permanently delete posts or images.', 'vk-ai-connector-core' );
 		$sentences[] = __( 'You can disconnect it at any time from "AI Connections" on your profile screen.', 'vk-ai-connector-core' );
 		$sentences[] = __( 'You can review allowed operations under "AI Connections" on your profile screen.', 'vk-ai-connector-core' );
 		$sentences[] = __( 'If you do not recognize this request, choose "Deny".', 'vk-ai-connector-core' );

@@ -6,11 +6,11 @@ issue #35 で分類項目の操作を追加しました。
 
 ## 結論
 
-Core の道具は、つないだ WordPress ユーザーの権限と、そのユーザーの「AI に任せる操作」の両方で判定します。道具を呼ぶたびに設定を読み、設定変更はすぐ反映します。接続方式を問いません。対象は Core の道具だけで、管理画面、標準 REST API、ほかのプラグインの道具には作用しません。
+Core の道具は、つないだ WordPress ユーザーの権限と、そのユーザーの「AI に任せる操作」の両方で判定します。道具を呼ぶたびに設定を読み、設定変更はすぐ反映します。接続方式を問いません。Core の道具に適用し、他プラグインも公開 API で登録して権限コールバックから判定すれば適用できます。管理画面と標準 REST API には作用しません。
 
 設定はプロフィールまたは管理者によるユーザー編集画面の「AI との接続」に置きます。本人も管理者も同じ値を保存でき、最後の保存が有効です。未保存のユーザーは「すべて任せる」です。
 
-保存先はサイト ID を含むユーザーメタです。値は `version: 1`、`mode: all|select`、`allowed: [項目キー...]`。壊れた値は全項目を拒否します。「選ぶ」では未保存の新項目も拒否します。「すべて」では新項目を自動で許可します。対応表にない Core の道具は拒否します。
+保存先はサイト ID を含むユーザーメタです。値は `version: 1`、`mode: all|select`、`allowed: [項目キー...]`。壊れた値は全項目を拒否します。「選ぶ」では未保存の新項目も拒否します。「すべて」では初期拒否でない新項目を自動で許可します。対応表にない Core の道具は拒否します。
 
 ### AI に任せる操作の選択表（issue #41）
 
@@ -109,3 +109,34 @@ annotations は全て `readonly: false`。作成は `destructive: false, idempot
 - WordPress の項目件数や `WP_Query` だけで使用中か調べる: 下書き等や取得フィルターで隠された記事を見落とすため採りません。
 - 同名でもスラッグが違えば作成する: 同じ階層に重複項目が増えるため、スラッグより既存名を優先します。
 - 親の循環をコアの補正に任せる: 指示と異なる親なしへの変更になるため、事前に断ります。
+
+## 他プラグインの AI 操作許可（issue #45）
+
+公開 API は `VektorInc\AiConnectorCore\Permissions`（`@api`）。登録は `init` 優先度 11 に Core が発火する `vk_ai_connector_core_permissions_init` の中で行います。登録期間外、不正な定義、予約キー、重複は `_doing_it_wrong` と `WP_Error` で通知し、登録しません。
+
+```php
+add_action( 'vk_ai_connector_core_permissions_init', static function () {
+    \VektorInc\AiConnectorCore\Permissions::register_item( 'my-plugin/publish-menu', array(
+        'group'          => 'my-plugin-menu',
+        'group_label'    => __( 'Menus', 'my-plugin' ),
+        'label'          => __( 'Publish menus', 'my-plugin' ),
+        'note'           => __( 'Menus appear on the site immediately.', 'my-plugin' ),
+        'ability'        => 'my-plugin/publish-menu', // 任意。関連の記録用。
+        'default_denied' => true, // 省略時 false。
+    ) );
+} );
+```
+
+登録しただけでは道具を止めません。自分のアビリティの `permission_callback` で WordPress の権限を先に確かめ、その最後で `Permissions::check( get_current_user_id(), 'my-plugin/publish-menu' )` を返してください。戻り値は `true|WP_Error`。真偽値だけ必要なら `Permissions::allows( $user_id, $key )` を使います。Core は他プラグインのアビリティを自動では包みません。未登録キーは常に拒否し、プロフィールで有効にする案内も出しません。
+
+キーは `<plugin>/<operation>`。プラグイン識別子は英小文字・数字の並びをハイフンで区切り、操作名はハイフンまたはアンダースコアで区切れます（先頭・末尾・連続区切り不可）。正規表現は `^[a-z0-9]+(?:-[a-z0-9]+)*/[a-z0-9]+(?:[-_][a-z0-9]+)*$`。`draft`, `live`, `publish`, `trash`, `term_write`, `term_delete`, `image` と `vk-ai-connector-core/` は予約です。グループ識別子は英小文字・数字をハイフンまたはアンダースコアで区切ります。Core のグループには追加できません。同じグループ識別子は同じ表示名を使い、他プラグインの項目は Core の後ろに登録順で並びます。
+
+表示文字列は登録側で翻訳して渡します。グループ名は対象の名詞、項目名は「メニューを公開する」のように目的語と動詞で書きます。補足は利用者が許すかを決めるのに必要な結果だけを 1〜2 文で書きます。キーの意味と `default_denied` の既定値は後から変えないでください。
+
+保存形式は version 1（`{version, mode: all|select, allowed: []}`）。`default_denied: true` は「すべて任せる」でも明示的に `allowed` に入るまで拒否します。「選ぶ」では全項目を `allowed` で判定します。無効化中のプラグインの形式が有効なキーは保存時にも保持し、非表示・拒否にします。再有効化すると以前の設定に戻ります。
+
+プロフィールでは「すべて任せる」の直下に、初期拒否の項目だけを小さな表で表示します。選択表には目印を付けず、一括選択で初期拒否の項目も選びます。重複するチェックは JS で同期し、サーバーは all なら `vk_ai_permissions_explicit[]`、select なら `vk_ai_permissions_allowed[]` だけを採用するため、JS 無効でも矛盾しません。画面にない未登録キーは保存済みの値を保持します。
+
+OAuth 許可画面は登録済み全項目を列挙し、all の初期拒否項目はプロフィールでオンにする案内に分けます。記事と画像の完全削除は Core に道具がないため常に不可と表示し、分類の削除が許可される場合は取り消せない旨も表示します。他プラグイン独自の削除操作の可否は各項目を確認してください。接続一覧は登録済み項目だけを数え、all の例外がある場合は「すべて（n 件を除く）」と表示します。
+
+確認用プラグインは `tests/fixtures/plugins/vk-ai-connector-core-permissions/`。テストではファイルを直接読み、登録一覧を各テストで作り直して他のテストへの影響を防ぎます。日本語翻訳は `.po` を編集し、gettext の `msgfmt` で `.mo` を生成します。

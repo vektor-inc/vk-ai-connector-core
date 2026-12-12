@@ -221,7 +221,7 @@ class OauthTest extends WP_UnitTestCase {
 		wp_set_current_user( $user_id );
 		\VektorInc\AiConnectorCore\Permissions\AiPermissions::save( $user_id, 'select', array( 'draft' ) );
 		$text = \VektorInc\AiConnectorCore\OAuth\OauthConsentText::vk_ai_connector_core_get_consent_text();
-		$this->assertStringContainsString( 'It cannot delete anything permanently.', $text );
+		$this->assertStringContainsString( 'It cannot permanently delete posts or images.', $text );
 		$this->assertStringNotContainsString( 'Deleting terms such as categories and tags cannot be undone.', $text );
 	}
 

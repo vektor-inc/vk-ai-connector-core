@@ -61,6 +61,7 @@ class Core {
 		add_action( 'template_redirect', array( OAuth\OauthBootstrap::class, 'vk_ai_connector_core_block_oauth_when_unavailable' ), 5 );
 		add_filter( 'redirect_canonical', array( OAuth\OauthBootstrap::class, 'vk_ai_connector_core_skip_oauth_canonical_redirect' ), 10, 2 );
 		add_filter( 'rest_request_after_callbacks', array( OAuth\OauthConnections::class, 'vk_ai_connector_core_record_connection_usage' ), 10, 3 );
+		add_action( 'init', array( Permissions\AiPermissions::class, 'initialize' ), 11 );
 		add_action( 'init', array( OAuth\OauthConsentText::class, 'vk_ai_connector_core_load_textdomain' ) );
 		add_filter( 'gettext', array( OAuth\OauthConsentText::class, 'vk_ai_connector_core_filter_oauth_text' ), 10, 3 );
 		add_action( 'init', array( OAuth\OauthDiscovery::class, 'vk_ai_connector_core_add_openid_configuration_rewrite_rule' ) );

@@ -93,3 +93,11 @@ Claude や Codex などの AI から WordPress サイトの記事を編集でき
 PHPUnit は `npx wp-env run tests-cli --env-cwd="wp-content/plugins/$(basename "$PWD")" vendor/bin/phpunit -c phpunit.xml.dist` で実行します。終了後は `npx wp-env stop` を実行します。MCP の窓口 URL は `/mcp/mcp-oauth-server` のままです。
 
 カテゴリー・タグ・REST 公開されたカスタム分類の項目は `create-term`・`update-term`・`delete-term` で操作できます。`list-post-types` で分類名と項目 ID・親 ID を確認し、記事に付ける項目がなければ `create-term` で作成してください。項目の削除は元に戻せません。既定の項目は保護され、使用中または子を持つ項目は人に確認してから `confirmed: true` で削除します。プロフィールの「AI に任せる操作」で作成・編集と削除を個別に許可できます。詳細は [道具の仕様](docs/specification-tools.md) を参照してください。
+
+## 他プラグインの AI 操作許可
+
+同梱 Core の公開クラス `VektorInc\AiConnectorCore\Permissions` を使うと、自分の操作をプロフィールと OAuth 許可画面に表示できます。`vk_ai_connector_core_permissions_init` 内で `register_item( 'my-plugin/publish-menu', $args )` を呼びます。引数は `group`、`group_label`、`label`、`note`、任意の `ability` と `default_denied`（省略時 false）です。
+
+登録だけでは操作を止めません。アビリティの `permission_callback` で WordPress の権限を確認した後、`Permissions::check( get_current_user_id(), 'my-plugin/publish-menu' )` を返してください。未登録は常に拒否し、初期拒否の項目は「すべて任せる」でもオンにするまで拒否します。無効化中のプラグインの設定は保持され、再有効化すると戻ります。
+
+キーの形式、予約語、登録例、文言と既定値の約束は [操作許可 API の仕様](docs/specification-tools.md#他プラグインの-ai-操作許可issue-45) を参照してください。確認用プラグインは `tests/fixtures/plugins/vk-ai-connector-core-permissions/` にあります。
