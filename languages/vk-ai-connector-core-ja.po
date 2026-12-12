@@ -644,7 +644,7 @@ msgid "Deleting terms such as categories and tags cannot be undone."
 msgstr "カテゴリー・タグなどの項目の削除は元に戻せません。"
 
 msgid "It cannot permanently delete posts or images."
-msgstr "記事と画像を完全に削除することはできません。"
+msgstr "記事や画像を完全に削除することはできません。"
 
 msgid "Create term"
 msgstr "項目の作成"
@@ -801,3 +801,18 @@ msgstr "画像を選ぶ"
 
 msgid "or drop or paste it here"
 msgstr "または、ここにドロップ・貼り付け"
+
+msgid "The following operations remain unavailable until you enable them."
+msgstr "次の操作は、オンにするまで任せません。"
+
+msgid "The following operations remain unavailable until enabled under AI Connections on your profile: %s."
+msgstr "次のことは、プロフィール画面の「AI との接続」でオンにするまで任せません。%s。"
+
+msgid "All (except %d)"
+msgstr "すべて（%d 件を除く）"
+
+msgid "This operation is unavailable because it is not registered."
+msgstr "この操作は登録されていないため使えません。"
+
+msgid "The permission item could not be registered."
+msgstr "操作項目を登録できませんでした。"

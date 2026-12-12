@@ -7,15 +7,30 @@
 	// ユーザーが選んだ許可方式に合わせて、操作の選択肢を表示する。
 	var permissionChoices = document.getElementById( 'vk-ai-permissions-choices' );
 	if ( permissionChoices ) {
+		var explicitChoices = document.getElementById( 'vk-ai-permissions-explicit' );
 		var permissionRadios = document.querySelectorAll( 'input[name="vk_ai_permissions_mode"]' );
 		var syncPermissionChoices = function () {
 			var selectedMode = document.querySelector( 'input[name="vk_ai_permissions_mode"]:checked' );
+			if ( explicitChoices ) {
+				explicitChoices.hidden = ! selectedMode || 'all' !== selectedMode.value;
+			}
 			permissionChoices.hidden = ! selectedMode || 'select' !== selectedMode.value;
 		};
 		permissionRadios.forEach( function ( radio ) {
 			radio.addEventListener( 'change', syncPermissionChoices );
 		} );
 		syncPermissionChoices();
+		// 同じ操作のチェックを両モードで共有する。送信時の採用先は PHP が決める。
+		var syncCheckbox = function ( source ) {
+			document.querySelectorAll( 'input[name="vk_ai_permissions_allowed[]"], input[name="vk_ai_permissions_explicit[]"]' ).forEach( function ( other ) {
+				if ( other.value === source.value ) {
+					other.checked = source.checked;
+				}
+			} );
+		};
+		document.querySelectorAll( 'input[name="vk_ai_permissions_allowed[]"], input[name="vk_ai_permissions_explicit[]"]' ).forEach( function ( checkbox ) {
+			checkbox.addEventListener( 'change', function () { syncCheckbox( checkbox ); } );
+		} );
 
 		// 保存やモード変更は行わず、チェック状態だけをまとめて変更する。
 		var bulk = permissionChoices.querySelector( '.vk-ai-permissions-bulk' );
@@ -25,6 +40,7 @@
 			button.addEventListener( 'click', function () {
 				permissionChoices.querySelectorAll( 'input[name="vk_ai_permissions_allowed[]"]' ).forEach( function ( checkbox ) {
 					checkbox.checked = 'true' === button.dataset.selected;
+					syncCheckbox( checkbox );
 				} );
 				// 同じ結果を続けて通知するため、いったん読み上げ領域を空にする。
 				window.clearTimeout( announcementTimer );

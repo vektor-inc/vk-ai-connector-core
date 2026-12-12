@@ -357,3 +357,8 @@
 .vk-ai-permissions-table {
 	line-break: strict;
 }
+
+/* リード文と操作表が密着しないようにする。 */
+.form-table td .vk-ai-permissions-explicit > p {
+	margin-bottom: 8px;
+}

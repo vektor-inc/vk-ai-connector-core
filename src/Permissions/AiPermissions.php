@@ -14,11 +14,133 @@ namespace VektorInc\AiConnectorCore\Permissions;
  */
 class AiPermissions {
 	/**
+	 * 登録済みの操作。
+	 *
+	 * @var array|null
+	 */
+	private static $items;
+
+	/**
+	 * 登録期間か。
+	 *
+	 * @var bool
+	 */
+	private static $registering = false;
+
+	/**
+	 * Core の項目を準備し、外部の登録を受け付ける。
+	 *
+	 * @return void
+	 */
+	public static function initialize() {
+		if ( null !== self::$items || ! did_action( 'init' ) ) {
+			return;
+		}
+		self::$items = array();
+		$groups      = array(
+			'Posts'  => __( 'Posts', 'vk-ai-connector-core' ),
+			'Terms'  => __( 'Categories and tags', 'vk-ai-connector-core' ),
+			'Images' => __( 'Images', 'vk-ai-connector-core' ),
+		);
+		foreach ( self::core_items() as $key => $item ) {
+			self::store_item(
+				$key,
+				array_merge(
+					$item,
+					array(
+						'group_label'    => $groups[ $item['group'] ],
+						'ability'        => '',
+						'default_denied' => false,
+					)
+				)
+			);
+		}
+		self::$registering = true;
+		try {
+			do_action( 'vk_ai_connector_core_permissions_init' );
+		} finally {
+			self::$registering = false;
+		}
+	}
+
+	/**
+	 * 共通の登録一覧を返す。
+	 *
+	 * @return array 操作項目。
+	 */
+	public static function items() {
+		self::initialize();
+		if ( null === self::$items ) {
+			return array();
+		}
+		$items = self::$items;
+		foreach ( self::core_items() as $key => $item ) {
+			$items[ $key ] = array_merge( $items[ $key ], $item );
+		}
+		return $items;
+	}
+
+	/**
+	 * 保存可能なキーの形式を検証する。
+	 *
+	 * @param mixed $key 項目キー.
+	 * @return bool 有効な形式か。
+	 */
+	public static function valid_key( $key ) {
+		return is_string( $key ) && ( in_array( $key, array( 'draft', 'live', 'publish', 'trash', 'term_write', 'term_delete', 'image' ), true ) || 1 === preg_match( '/^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/D', $key ) );
+	}
+
+	/**
+	 * 登録期間内の外部項目を検証して追加する。
+	 *
+	 * @param string $key 項目キー.
+	 * @param array  $args 項目の定義.
+	 * @return true|\WP_Error 登録結果。
+	 */
+	public static function register_item( $key, $args ) {
+		$valid = self::$registering && doing_action( 'vk_ai_connector_core_permissions_init' ) && self::valid_key( $key ) && false !== strpos( $key, '/' ) && 0 !== strpos( $key, 'vk-ai-connector-core/' ) && ! isset( self::$items[ $key ] ) && is_array( $args );
+		foreach ( array( 'group', 'group_label', 'label', 'note' ) as $field ) {
+			$valid = $valid && isset( $args[ $field ] ) && is_string( $args[ $field ] ) && ( 'note' === $field || '' !== trim( $args[ $field ] ) );
+		}
+		$valid = $valid && isset( $args['group'] ) && 1 === preg_match( '/^[a-z0-9]+(?:[-_][a-z0-9]+)*$/D', $args['group'] ) && ( ! array_key_exists( 'ability', $args ) || ( is_string( $args['ability'] ) && 1 === preg_match( '/^[a-z0-9-]+\/[a-z0-9-]+$/D', $args['ability'] ) ) ) && ( ! array_key_exists( 'default_denied', $args ) || is_bool( $args['default_denied'] ) );
+		if ( $valid ) {
+			foreach ( self::$items as $item ) {
+				if ( $item['group'] === $args['group'] && $item['group_label'] !== $args['group_label'] ) {
+					$valid = false;
+				}
+			}
+		}
+		if ( ! $valid ) {
+			_doing_it_wrong( __METHOD__, 'Register a unique, valid permission item during vk_ai_connector_core_permissions_init.', '0.5.0' );
+			return new \WP_Error( 'vk_ai_connector_core_invalid_permission', __( 'The permission item could not be registered.', 'vk-ai-connector-core' ) );
+		}
+		self::store_item( $key, $args );
+		return true;
+	}
+
+	/**
+	 * 登録一覧に既定値を補って項目を追加する。
+	 *
+	 * @param string $key 操作キー.
+	 * @param array  $args 検証済みの定義.
+	 * @return void
+	 */
+	private static function store_item( $key, $args ) {
+		self::$items[ $key ] = array_merge(
+			array(
+				'ability'        => '',
+				'default_denied' => false,
+			),
+			$args
+		);
+	}
+
+	/**
 	 * 操作項目を返す。
 	 *
 	 * @return array<string, array<string, string>> 項目の定義。
 	 */
-	public static function items() {
+	private static function core_items() {
 		return array(
 			'draft'       => array(
 				'group' => 'Posts',
@@ -97,12 +219,12 @@ class AiPermissions {
 				'allowed' => array(),
 			);
 		}
-		$value['allowed'] = array_values( array_intersect( array_keys( self::items() ), array_filter( $value['allowed'], 'is_string' ) ) );
+		$value['allowed'] = array_values( array_unique( array_filter( $value['allowed'], array( self::class, 'valid_key' ) ) ) );
 		return $value;
 	}
 
 	/**
-	 * 入力を既知の項目だけに整えて保存する。
+	 * 入力を有効なキー形式に整えて保存する。
 	 *
 	 * @param int                  $user_id ユーザー ID.
 	 * @param string               $mode    モード.
@@ -110,14 +232,13 @@ class AiPermissions {
 	 * @return void
 	 */
 	public static function save( $user_id, $mode, $allowed ) {
-		$keys = array_keys( self::items() );
 		update_user_meta(
 			$user_id,
 			self::meta_key(),
 			array(
 				'version' => 1,
 				'mode'    => 'all' === $mode ? 'all' : 'select',
-				'allowed' => array_values( array_intersect( $keys, array_filter( $allowed, 'is_string' ) ) ),
+				'allowed' => array_values( array_unique( array_filter( $allowed, array( self::class, 'valid_key' ) ) ) ),
 			)
 		);
 	}
@@ -134,7 +255,30 @@ class AiPermissions {
 			return false;
 		}
 		$settings = self::get( $user_id );
-		return 'all' === $settings['mode'] || in_array( $item, $settings['allowed'], true );
+		return ( 'all' === $settings['mode'] && ! self::items()[ $item ]['default_denied'] ) || in_array( $item, $settings['allowed'], true );
+	}
+
+	/**
+	 * 登録済み操作だけで接続一覧用の件数を返す。
+	 *
+	 * @param int $user_id ユーザー ID.
+	 * @return string 件数の表示。
+	 */
+	public static function summary( $user_id ) {
+		$items   = self::items();
+		$allowed = 0;
+		foreach ( $items as $key => $item ) {
+			if ( self::allows( $user_id, $key ) ) {
+				++$allowed;
+			}
+		}
+		if ( 'all' === self::get( $user_id )['mode'] ) {
+			$excluded = count( $items ) - $allowed;
+			/* translators: %d: number of excluded operations. */
+			return $excluded ? sprintf( __( 'All (except %d)', 'vk-ai-connector-core' ), $excluded ) : __( 'All', 'vk-ai-connector-core' );
+		}
+		/* translators: 1: number of allowed operations, 2: total operations. */
+		return sprintf( __( 'Some (%1$d of %2$d)', 'vk-ai-connector-core' ), $allowed, count( $items ) );
 	}
 
 	/**
@@ -175,6 +319,9 @@ class AiPermissions {
 	 * @return \WP_Error 不許可エラー。
 	 */
 	public static function denied( $user_id, $item ) {
+		if ( ! isset( self::items()[ $item ] ) ) {
+			return new \WP_Error( 'vk_ai_connector_core_unregistered_operation', __( 'This operation is unavailable because it is not registered.', 'vk-ai-connector-core' ), array( 'status' => 403 ) );
+		}
 		$user        = get_userdata( $user_id );
 		$items       = self::items();
 		$label       = isset( $items[ $item ] ) ? $items[ $item ]['label'] : __( 'This operation', 'vk-ai-connector-core' );

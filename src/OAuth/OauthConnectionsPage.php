@@ -620,8 +620,7 @@ class OauthConnectionsPage {
 			<td data-label="<?php echo esc_attr__( 'User', 'vk-ai-connector-core' ); ?>"><?php echo esc_html( $connection['user_name'] ); ?></td>
 		<?php endif; ?>
 		<?php if ( $show_user ) : ?>
-			<?php $permissions = \VektorInc\AiConnectorCore\Permissions\AiPermissions::get( $connection['user_id'] ); ?>
-			<td data-label="<?php echo esc_attr__( 'Operations entrusted to AI', 'vk-ai-connector-core' ); ?>"><span class="vk-ai-connector-core-permissions-control"><span><?php echo esc_html( 'all' === $permissions['mode'] ? __( 'All', 'vk-ai-connector-core' ) : sprintf( /* translators: 1: number of allowed operations, 2: total operations. */ __( 'Some (%1$d of %2$d)', 'vk-ai-connector-core' ), count( $permissions['allowed'] ), count( \VektorInc\AiConnectorCore\Permissions\AiPermissions::items() ) ) ); ?></span>
+			<td data-label="<?php echo esc_attr__( 'Operations entrusted to AI', 'vk-ai-connector-core' ); ?>"><span class="vk-ai-connector-core-permissions-control"><span><?php echo esc_html( \VektorInc\AiConnectorCore\Permissions\AiPermissions::summary( $connection['user_id'] ) ); ?></span>
 			<?php $edit_url = $is_own ? admin_url( 'profile.php#vk-ai-connector-core-connections' ) : admin_url( 'user-edit.php?user_id=' . $connection['user_id'] . '#vk-ai-connector-core-connections' ); ?>
 			<a class="button button-compact" href="<?php echo esc_url( $edit_url ); ?>"><?php esc_html_e( 'Change', 'vk-ai-connector-core' ); ?></a></span></td>
 		<?php endif; ?>

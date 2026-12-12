@@ -3,7 +3,8 @@
 	"plugins": [
 		".",
 		"./tests/fixtures/plugins/vk-ai-connector-core-check-a",
-		"./tests/fixtures/plugins/vk-ai-connector-core-check-b"
+		"./tests/fixtures/plugins/vk-ai-connector-core-check-b",
+		"./tests/fixtures/plugins/vk-ai-connector-core-permissions"
 	],
 	"config": {
 		"WP_DEBUG": true,
