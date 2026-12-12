@@ -806,7 +806,7 @@ msgid "The following operations remain unavailable until you enable them."
 msgstr "次の操作は、オンにするまで任せません。"
 
 msgid "The following operations remain unavailable until enabled under AI Connections on your profile: %s."
-msgstr "次のことは、プロフィール画面の「AI との接続」でオンにするまで任せません。%s"
+msgstr "次のことは、プロフィール画面の「AI との接続」でオンにするまで任せません。%s。"
 
 msgid "All (except %d)"
 msgstr "すべて（%d 件を除く）"

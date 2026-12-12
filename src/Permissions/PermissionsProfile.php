@@ -59,7 +59,7 @@ class PermissionsProfile {
 					);
 					?>
 					<?php if ( $explicit_items ) : ?>
-						<div id="vk-ai-permissions-explicit">
+						<div id="vk-ai-permissions-explicit" class="vk-ai-permissions-explicit">
 							<p><?php esc_html_e( 'The following operations remain unavailable until you enable them.', 'vk-ai-connector-core' ); ?></p>
 							<table class="widefat vk-ai-permissions-table">
 								<caption class="screen-reader-text"><?php esc_html_e( 'The following operations remain unavailable until you enable them.', 'vk-ai-connector-core' ); ?></caption>
@@ -147,18 +147,14 @@ class PermissionsProfile {
 			return;
 		}
 		$mode = sanitize_key( wp_unslash( $_POST['vk_ai_permissions_mode'] ) );
-		// JS が無効でも、選択モード側の入力だけを採用する.
-		$field   = 'all' === $mode ? 'vk_ai_permissions_explicit' : 'vk_ai_permissions_allowed';
-		$allowed = isset( $_POST[ $field ] ) && is_array( $_POST[ $field ] ) ? wp_unslash( $_POST[ $field ] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- キー形式と登録一覧で直後に検証する。
+		// 項目ごとに入力元を分け、通常操作の選択を全許可でも保持する.
+		$allowed = array();
 		$items   = AiPermissions::items();
-		$allowed = array_intersect( array_filter( $allowed, array( AiPermissions::class, 'valid_key' ) ), array_keys( $items ) );
-		if ( 'all' === $mode ) {
-			$allowed = array_filter(
-				$allowed,
-				static function ( $key ) use ( $items ) {
-					return $items[ $key ]['default_denied'];
-				}
-			);
+		foreach ( $items as $key => $item ) {
+			$field = 'all' === $mode && $item['default_denied'] ? 'vk_ai_permissions_explicit' : 'vk_ai_permissions_allowed';
+			if ( isset( $_POST[ $field ] ) && is_array( $_POST[ $field ] ) && in_array( $key, wp_unslash( $_POST[ $field ] ), true ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- 登録済みキーとの完全一致で検証する。
+				$allowed[] = $key;
+			}
 		}
 		// 無効化中のプラグインの設定は送信値で上書きしない.
 		$allowed = array_merge( array_diff( AiPermissions::get( $user_id )['allowed'], array_keys( $items ) ), $allowed );

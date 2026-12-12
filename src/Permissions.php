@@ -34,7 +34,7 @@ class Permissions {
 	 * @return bool 許可されているか。
 	 */
 	public static function allows( $user_id, $key ) {
-		return AiPermissions::allows( $user_id, $key );
+		return $user_id > 0 && false !== get_userdata( (int) $user_id ) && AiPermissions::allows( $user_id, $key );
 	}
 
 	/**

@@ -232,6 +232,81 @@ class PermissionItemsTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * モード変更後も通常操作を保持し、初期拒否は専用欄だけで保存する。
+	 *
+	 * @return void
+	 */
+	public function test_save_mode_changes() {
+		$user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $user_id );
+		$_POST['vk_ai_permissions_nonce'] = wp_create_nonce( 'vk_ai_permissions_' . $user_id );
+		$cases                            = array(
+			array(
+				'mode'                => 'select',
+				'allowed'             => array( 'draft', 'image' ),
+				'explicit'            => array(),
+				'expected'            => array( 'draft', 'image' ),
+				'test_condition_name' => '選択モードで下書きと画像を保存',
+			),
+			array(
+				'mode'                => 'all',
+				'allowed'             => array( 'draft', 'image' ),
+				'explicit'            => array(),
+				'expected'            => array( 'draft', 'image' ),
+				'test_condition_name' => '全許可へ切り替えても選択を保持',
+			),
+			array(
+				'mode'                => 'all',
+				'allowed'             => array( 'draft', 'image', 'permission-fixture/publish' ),
+				'explicit'            => array(),
+				'expected'            => array( 'draft', 'image' ),
+				'test_condition_name' => '初期拒否は通常の選択欄から許可しない',
+			),
+			array(
+				'mode'                => 'select',
+				'allowed'             => array( 'permission-fixture/publish' ),
+				'explicit'            => array(),
+				'expected'            => array( 'permission-fixture/publish' ),
+				'test_condition_name' => '選択モードでは選択欄から初期拒否も許可',
+			),
+		);
+		foreach ( $cases as $case ) {
+			$_POST['vk_ai_permissions_mode']     = $case['mode'];
+			$_POST['vk_ai_permissions_allowed']  = $case['allowed'];
+			$_POST['vk_ai_permissions_explicit'] = $case['explicit'];
+			PermissionsProfile::save( $user_id );
+			$this->assertSame( $case['expected'], AiPermissions::get( $user_id )['allowed'], $case['test_condition_name'] );
+		}
+	}
+
+	/**
+	 * 公開 API で存在しないユーザーを拒否。
+	 *
+	 * @return void
+	 */
+	public function test_public_api_users() {
+		$user_id = self::factory()->user->create();
+		foreach ( array( $user_id, 0, $user_id + 1000000, -1 ) as $candidate ) {
+			$this->assertSame( $candidate === $user_id, Permissions::allows( $candidate, 'permission-fixture/edit' ) );
+			$result = Permissions::check( $candidate, 'permission-fixture/edit' );
+			$this->assertSame( $candidate === $user_id, true === $result );
+		}
+	}
+
+	/**
+	 * 日本語の許可文で操作一覧と次の文を句点で区切る。
+	 *
+	 * @return void
+	 */
+	public function test_japanese_consent_punctuation() {
+		$translation = new MO();
+		$this->assertTrue( $translation->import_from_file( dirname( __DIR__ ) . '/languages/vk-ai-connector-core-ja.mo' ) );
+		// 翻訳オブジェクトを隔離して生成文の文境界を確かめる.
+		$source = 'The following operations remain unavailable until enabled under AI Connections on your profile: %s.';
+		$this->assertSame( '次のことは、プロフィール画面の「AI との接続」でオンにするまで任せません。メニューを公開する。', sprintf( $translation->translate( $source ), 'メニューを公開する' ) );
+	}
+
+	/**
 	 * 選択表、許可文と件数の登録済み項目を検証する。
 	 *
 	 * @return void
