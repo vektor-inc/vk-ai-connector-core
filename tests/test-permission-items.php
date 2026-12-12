@@ -266,7 +266,7 @@ class PermissionItemsTest extends WP_UnitTestCase {
 		$user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $user_id );
 		wp_get_ability( 'vk-ai-connector-core/get-site-info' );
-		if ( ! wp_get_ability( 'permission-fixture/publish' ) ) {
+		if ( ! WP_Abilities_Registry::get_instance()->is_registered( 'permission-fixture/publish' ) ) {
 			global $wp_filter;
 			$hooks = clone $wp_filter['wp_abilities_api_init'];
 			remove_all_actions( 'wp_abilities_api_init' );
