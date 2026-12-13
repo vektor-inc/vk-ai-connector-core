@@ -26,7 +26,7 @@ class OauthConnectionsPage {
 	/**
 	 * 接続管理の入口の URL を返す.
 	 *
-	 * 管理者には設定画面、管理者以外にはプロフィール欄の URL を返す.
+	 * 許可された利用者には接続画面、それ以外にはプロフィール欄の URL を返す.
 	 *
 	 * @return string 管理画面の URL.
 	 * @internal
@@ -144,10 +144,11 @@ class OauthConnectionsPage {
 	 * @internal
 	 */
 	public static function vk_ai_connector_core_register_connections_page() {
-		add_options_page(
+		add_submenu_page(
+			current_user_can( 'manage_options' ) ? 'options-general.php' : 'profile.php',
 			__( 'VK AI Connector', 'vk-ai-connector-core' ),
 			__( 'VK AI Connector', 'vk-ai-connector-core' ),
-			'manage_options',
+			ConnectionsPageAccess::get_capability() ?? 'do_not_allow',
 			self::vk_ai_connector_core_get_connections_page_slug(),
 			array( self::class, 'vk_ai_connector_core_render_connections_page' )
 		);
@@ -162,7 +163,10 @@ class OauthConnectionsPage {
 	 */
 	public static function vk_ai_connector_core_enqueue_connections_assets( $hook_suffix ) {
 		$slug = self::vk_ai_connector_core_get_connections_page_slug();
-		if ( ! in_array( $hook_suffix, array( 'settings_page_' . $slug, 'profile.php', 'user-edit.php' ), true ) ) {
+		if ( ! in_array( $hook_suffix, array( 'settings_page_' . $slug, 'profile_page_' . $slug, 'users_page_' . $slug, 'profile.php', 'user-edit.php' ), true ) ) {
+			return;
+		}
+		if ( ! in_array( $hook_suffix, array( 'profile.php', 'user-edit.php' ), true ) && ! \VektorInc\AiConnectorCore\Core::can_access_connections_page() ) {
 			return;
 		}
 		wp_enqueue_style( 'vk-ai-connector-core-connections', \VektorInc\AiConnectorCore\Core::asset_url( 'assets/css/connections.css' ), array(), \VektorInc\AiConnectorCore\Core::VERSION );
@@ -324,13 +328,23 @@ class OauthConnectionsPage {
 
 		// パーマリンクが「基本」なら、設定画面への案内を出す.
 		if ( self::vk_ai_connector_core_is_plain_permalink( get_option( 'permalink_structure' ) ) ) {
-			$warnings[] = array(
-				'type'    => 'error',
-				'message' => sprintf(
+			if ( current_user_can( 'manage_options' ) ) {
+				$message = sprintf(
 					/* translators: %s: link to the permalink settings screen. */
 					__( 'AI cannot connect while the permalink setting is "Plain". Please choose another setting on the %s screen.', 'vk-ai-connector-core' ),
 					'<a href="' . esc_url( admin_url( 'options-permalink.php' ) ) . '">' . esc_html__( 'Permalink Settings', 'vk-ai-connector-core' ) . '</a>'
-				),
+				);
+			} else {
+				$message = OauthConsentText::vk_ai_connector_core_join_sentences(
+					array(
+						__( 'AI cannot connect while the permalink setting is "Plain".', 'vk-ai-connector-core' ),
+						__( 'Please ask the site administrator to check.', 'vk-ai-connector-core' ),
+					)
+				);
+			}
+			$warnings[] = array(
+				'type'    => 'error',
+				'message' => $message,
 			);
 		}
 
@@ -344,7 +358,7 @@ class OauthConnectionsPage {
 	 * @internal
 	 */
 	public static function vk_ai_connector_core_render_connections_page() {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! \VektorInc\AiConnectorCore\Core::can_access_connections_page() ) {
 			wp_die( esc_html__( 'You are not allowed to access this page.', 'vk-ai-connector-core' ) );
 		}
 		$address     = self::vk_ai_connector_core_get_connect_address();
@@ -352,7 +366,8 @@ class OauthConnectionsPage {
 		$connections = \VektorInc\AiConnectorCore\OAuth\OauthConnections::vk_ai_connector_core_get_connections();
 		$notice      = self::vk_ai_connector_core_pop_connections_notice();
 
-		$show_user = true;
+		$is_admin  = current_user_can( 'manage_options' );
+		$show_user = $is_admin || current_user_can( 'edit_users' );
 		?>
 	<div class="wrap vk-ai-connector-core-connections">
 		<h1><?php esc_html_e( 'VK AI Connector', 'vk-ai-connector-core' ); ?></h1>
@@ -367,7 +382,9 @@ class OauthConnectionsPage {
 				<?php foreach ( $warnings as $warning ) : ?>
 					<div class="notice inline notice-<?php echo esc_attr( $warning['type'] ); ?>"><p><?php echo wp_kses( $warning['message'], array( 'a' => array( 'href' => array() ) ) ); ?></p></div>
 				<?php endforeach; ?>
+				<?php if ( $is_admin ) : ?>
 				<p class="vk-ai-connector-core-warnings-link"><?php echo wp_kses( \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsSection::vk_ai_connector_core_get_diagnose_link_sentence(), array( 'a' => array( 'href' => array() ) ) ); ?></p>
+				<?php endif; ?>
 			</div>
 		<?php endif; ?>
 
@@ -379,7 +396,7 @@ class OauthConnectionsPage {
 						\VektorInc\AiConnectorCore\OAuth\OauthConsentText::vk_ai_connector_core_join_sentences(
 							array(
 								__( 'This site is not served over HTTPS, so the connection is not encrypted.', 'vk-ai-connector-core' ),
-								__( 'Unless you are only trying it on your own computer, please use a site served over HTTPS.', 'vk-ai-connector-core' ),
+								$is_admin ? __( 'Unless you are only trying it on your own computer, please use a site served over HTTPS.', 'vk-ai-connector-core' ) : __( 'Please ask the site administrator to check.', 'vk-ai-connector-core' ),
 							)
 						)
 					);
@@ -466,8 +483,8 @@ class OauthConnectionsPage {
 							<th scope="col"><?php esc_html_e( 'AI name', 'vk-ai-connector-core' ); ?></th>
 							<?php if ( $show_user ) : ?>
 								<th scope="col"><?php esc_html_e( 'User', 'vk-ai-connector-core' ); ?></th>
-								<th scope="col"><?php esc_html_e( 'Operations entrusted to AI', 'vk-ai-connector-core' ); ?></th>
 							<?php endif; ?>
+							<th scope="col"><?php esc_html_e( 'Operations entrusted to AI', 'vk-ai-connector-core' ); ?></th>
 							<th scope="col"><?php esc_html_e( 'Allowed on', 'vk-ai-connector-core' ); ?></th>
 							<th scope="col"><?php esc_html_e( 'Last used', 'vk-ai-connector-core' ); ?></th>
 							<th scope="col"><?php esc_html_e( 'Action', 'vk-ai-connector-core' ); ?></th>
@@ -481,7 +498,7 @@ class OauthConnectionsPage {
 				</table>
 			</div>
 		<?php endif; ?>
-		<p><?php esc_html_e( 'Entrusted operations are set per user and apply to every AI connected as that user. Choose Change to open AI Connections on the user’s profile.', 'vk-ai-connector-core' ); ?></p>
+		<p><?php echo esc_html( $is_admin ? __( 'Entrusted operations are set per user and apply to every AI connected as that user. Choose Change to open AI Connections on the user’s profile.', 'vk-ai-connector-core' ) : __( 'Entrusted operations apply to every AI you connect. Choose Change to open AI Connections on your profile.', 'vk-ai-connector-core' ) ); ?></p>
 
 			<?php \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsSection::vk_ai_connector_core_render_diagnostics_section(); ?>
 	</div>
@@ -515,7 +532,7 @@ class OauthConnectionsPage {
 	public static function vk_ai_connector_core_redirect_legacy_page() {
 		global $pagenow;
 		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- 読み取りだけ。
-		if ( in_array( $pagenow, array( 'users.php', 'profile.php' ), true ) && self::vk_ai_connector_core_get_connections_page_slug() === $page ) {
+		if ( in_array( $pagenow, array( 'users.php', 'profile.php' ), true ) && self::vk_ai_connector_core_get_connections_page_slug() === $page && ! ( 'profile.php' === $pagenow && \VektorInc\AiConnectorCore\Core::can_access_connections_page() && ! current_user_can( 'manage_options' ) ) ) {
 			wp_safe_redirect( \VektorInc\AiConnectorCore\Core::get_connections_url() );
 			exit;
 		}
@@ -553,10 +570,10 @@ class OauthConnectionsPage {
 		<div class="vk-ai-connector-core-connections">
 		<?php if ( empty( $connections ) ) : ?>
 			<p><?php echo esc_html( $is_own ? __( 'No AI is connected yet.', 'vk-ai-connector-core' ) : __( 'This user has no connected AI.', 'vk-ai-connector-core' ) ); ?></p>
-			<?php if ( $is_own && current_user_can( 'manage_options' ) ) : ?>
-				<p><?php printf( /* translators: %s: link to VK AI Connector settings. */ esc_html__( 'Learn how to connect an AI in %s.', 'vk-ai-connector-core' ), '<a href="' . esc_url( \VektorInc\AiConnectorCore\Core::get_connections_url() ) . '">' . esc_html__( 'Settings > VK AI Connector', 'vk-ai-connector-core' ) . '</a>' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- リンクの各要素をエスケープ済み。 ?></p>
+			<?php if ( $is_own && \VektorInc\AiConnectorCore\Core::can_access_connections_page() ) : ?>
+				<p><?php printf( /* translators: %s: link to VK AI Connector settings. */ esc_html__( 'Learn how to connect an AI in %s.', 'vk-ai-connector-core' ), '<a href="' . esc_url( \VektorInc\AiConnectorCore\Core::get_connections_url() ) . '">' . esc_html( current_user_can( 'manage_options' ) ? __( 'Settings > VK AI Connector', 'vk-ai-connector-core' ) : __( 'VK AI Connector', 'vk-ai-connector-core' ) ) . '</a>' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- リンクの各要素をエスケープ済み。 ?></p>
 			<?php endif; ?>
-			<?php if ( $is_own && ! current_user_can( 'manage_options' ) ) : ?>
+			<?php if ( $is_own && ! \VektorInc\AiConnectorCore\Core::can_access_connections_page() ) : ?>
 				<p><?php esc_html_e( 'To connect an AI, ask the administrator for connection instructions.', 'vk-ai-connector-core' ); ?></p>
 			<?php endif; ?>
 		<?php else : ?>
@@ -619,7 +636,7 @@ class OauthConnectionsPage {
 		<?php if ( $show_user ) : ?>
 			<td data-label="<?php echo esc_attr__( 'User', 'vk-ai-connector-core' ); ?>"><?php echo esc_html( $connection['user_name'] ); ?></td>
 		<?php endif; ?>
-		<?php if ( $show_user ) : ?>
+		<?php if ( 'settings' === $return_screen ) : ?>
 			<td data-label="<?php echo esc_attr__( 'Operations entrusted to AI', 'vk-ai-connector-core' ); ?>"><span class="vk-ai-connector-core-permissions-control"><span><?php echo esc_html( \VektorInc\AiConnectorCore\Permissions\AiPermissions::summary( $connection['user_id'] ) ); ?></span>
 			<?php $edit_url = $is_own ? admin_url( 'profile.php#vk-ai-connector-core-connections' ) : admin_url( 'user-edit.php?user_id=' . $connection['user_id'] . '#vk-ai-connector-core-connections' ); ?>
 			<a class="button button-compact" href="<?php echo esc_url( $edit_url ); ?>"><?php esc_html_e( 'Change', 'vk-ai-connector-core' ); ?></a></span></td>

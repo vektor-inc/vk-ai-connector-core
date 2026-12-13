@@ -101,3 +101,16 @@ PHPUnit は `npx wp-env run tests-cli --env-cwd="wp-content/plugins/$(basename "
 登録だけでは操作を止めません。アビリティの `permission_callback` で WordPress の権限を確認した後、`Permissions::check( get_current_user_id(), 'my-plugin/publish-menu' )` を返してください。未登録は常に拒否し、初期拒否の項目は「すべて任せる」でもオンにするまで拒否します。無効化中のプラグインの設定は保持され、再有効化すると戻ります。
 
 キーの形式、予約語、登録例、文言と既定値の約束は [操作許可 API の仕様](docs/specification-tools.md#他プラグインの-ai-操作許可issue-45) を参照してください。確認用プラグインは `tests/fixtures/plugins/vk-ai-connector-core-permissions/` にあります。
+
+### 接続画面を開ける能力を追加する
+
+同梱するプラグインから、独自能力を持つ利用者にも接続画面を公開できます。メニュー生成より前に登録し、REST リクエストでも読み込まれる場所（プラグインの起動処理など）に置いてください。
+
+```php
+add_filter( 'vk_ai_connector_core_connections_page_capabilities', function ( $capabilities ) {
+    $capabilities[] = 'manage_store_connections';
+    return $capabilities;
+} );
+```
+
+能力自体は同梱先でロールなどに付与してください。管理者は引き続き設定メニューから、追加能力の利用者はプロフィールメニューから開きます。アクセス可否は `Core::can_access_connections_page()`、入口 URL は `Core::get_connections_url()` で取得できます。この追加は、他人の接続操作・AI の操作・接続の診断の権限を付与しません。

@@ -599,6 +599,7 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 		);
 		$this->assertCount( 1, $connections_menu );
 		$this->assertSame( 'VK AI Connector', $connections_menu[0][0] );
+		$this->assertSame( 'manage_options', $connections_menu[0][1] );
 		$this->assertSame( admin_url( 'options-general.php?page=vk-ai-connector-core-connections' ), \VektorInc\AiConnectorCore\Core::get_connections_url() );
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'author' ) ) );
 		$this->assertSame( admin_url( 'profile.php#vk-ai-connector-core-connections' ), \VektorInc\AiConnectorCore\Core::get_connections_url() );
@@ -980,5 +981,181 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 		// ChatGPT のアプリへの追加手順が出る.
 		$this->assertStringContainsString( 'ChatGPT app', $html, 'ChatGPT のアプリの見出し' );
 		$this->assertStringContainsString( 'Add custom MCP server', $html, 'ChatGPT のアプリの追加手順' );
+	}
+	/**
+	 * 接続画面のアクセス能力はログイン利用者とフィルターに追従する。
+	 *
+	 * @return void
+	 */
+	public function test_can_access_connections_page() {
+		$filter_name = 'vk_ai_connector_core_connections_page_capabilities';
+		$admin_id    = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$store_id    = self::factory()->user->create( array( 'role' => 'subscriber' ) );
+		get_userdata( $store_id )->add_cap( 'manage_store_connections' );
+		$filter = static function ( $caps ) {
+			$caps[] = 'manage_store_connections';
+			return $caps;
+		};
+		$second = static function ( $caps ) {
+			$caps[] = 'another_connection_cap';
+			return $caps;
+		};
+
+		// 既定の権限を確認する.
+		foreach ( array( 'editor', 'author', 'subscriber' ) as $role ) {
+			wp_set_current_user( self::factory()->user->create( array( 'role' => $role ) ) );
+			$this->assertFalse( \VektorInc\AiConnectorCore\Core::can_access_connections_page(), $role );
+		}
+		wp_set_current_user( 0 );
+		$this->assertFalse( \VektorInc\AiConnectorCore\Core::can_access_connections_page() );
+		wp_set_current_user( $admin_id );
+		$this->assertTrue( \VektorInc\AiConnectorCore\Core::can_access_connections_page() );
+
+		// 不正値や管理者能力の削除から許可を広げない.
+		foreach ( array( null, 'read', array( '', ' ', false, 1, array( 'read' ) ), array() ) as $value ) {
+			$invalid = static function () use ( $value ) {
+				return $value;
+			};
+			add_filter( $filter_name, $invalid );
+			try {
+				wp_set_current_user( $store_id );
+				$this->assertFalse( \VektorInc\AiConnectorCore\Core::can_access_connections_page() );
+				wp_set_current_user( $admin_id );
+				$this->assertTrue( \VektorInc\AiConnectorCore\Core::can_access_connections_page() );
+			} finally {
+				remove_filter( $filter_name, $invalid );
+			}
+		}
+
+		add_filter( $filter_name, $filter );
+		add_filter( $filter_name, $second, 20 );
+		try {
+			wp_set_current_user( $store_id );
+			$this->assertTrue( \VektorInc\AiConnectorCore\Core::can_access_connections_page() );
+			$this->assertSame( 'manage_store_connections', \VektorInc\AiConnectorCore\OAuth\ConnectionsPageAccess::get_capability() );
+			$this->assertSame( admin_url( 'profile.php?page=vk-ai-connector-core-connections' ), \VektorInc\AiConnectorCore\Core::get_connections_url() );
+			wp_set_current_user( self::factory()->user->create( array( 'role' => 'author' ) ) );
+			$this->assertFalse( \VektorInc\AiConnectorCore\Core::can_access_connections_page() );
+			wp_get_current_user()->add_cap( 'another_connection_cap' );
+			$this->assertTrue( \VektorInc\AiConnectorCore\Core::can_access_connections_page() );
+			wp_set_current_user( 0 );
+			$this->assertFalse( \VektorInc\AiConnectorCore\Core::can_access_connections_page() );
+			wp_set_current_user( $admin_id );
+			$this->assertTrue( \VektorInc\AiConnectorCore\Core::can_access_connections_page() );
+		} finally {
+			remove_filter( $filter_name, $filter );
+			remove_filter( $filter_name, $second, 20 );
+		}
+		wp_set_current_user( $store_id );
+		$this->assertSame( admin_url( 'profile.php#vk-ai-connector-core-connections' ), \VektorInc\AiConnectorCore\Core::get_connections_url() );
+	}
+
+	/**
+	 * 追加能力の利用者のメニュー・表示・診断権限を確認する。
+	 *
+	 * @return void
+	 */
+	public function test_connections_page_custom_capability() {
+		global $submenu, $menu, $_registered_pages, $_parent_pages, $_wp_submenu_nopriv, $pagenow, $plugin_page;
+		$names            = array( 'submenu', 'menu', '_registered_pages', '_parent_pages', '_wp_submenu_nopriv', 'pagenow', 'plugin_page', 'admin_page_hooks' );
+		$diagnostics_data = wp_scripts()->get_data( 'vk-ai-connector-core-diagnostics', 'data' );
+		$insecure_address = static function () {
+			return 'http://store.example/wp-json/mcp/mcp-oauth-server';
+		};
+		$saved            = array();
+		foreach ( $names as $name ) {
+			$saved[ $name ] = $GLOBALS[ $name ] ?? null;
+		}
+		$filter = static function ( $caps ) {
+			$caps[] = 'manage_store_connections';
+			return $caps;
+		};
+		add_filter( 'vk_ai_connector_core_connections_page_capabilities', $filter );
+		try {
+			$user_id = self::factory()->user->create( array( 'role' => 'subscriber' ) );
+			wp_set_current_user( $user_id );
+			wp_get_current_user()->add_cap( 'manage_store_connections' );
+			$submenu                     = array();
+			$menu                        = array();
+			$_registered_pages           = array();
+			$_parent_pages               = array();
+			$_wp_submenu_nopriv          = array();
+			$GLOBALS['admin_page_hooks'] = array();
+			\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_register_connections_page();
+			$this->assertArrayNotHasKey( 'options-general.php', $submenu );
+			$this->assertSame( 'manage_store_connections', $submenu['profile.php'][0][1] );
+			$pagenow     = 'profile.php';
+			$plugin_page = 'vk-ai-connector-core-connections';
+			$this->assertTrue( user_can_access_admin_page() );
+			$pagenow     = 'options-general.php';
+			$plugin_page = '';
+			$this->assertFalse( user_can_access_admin_page() );
+			$pagenow      = 'profile.php';
+			$_GET['page'] = 'vk-ai-connector-core-connections';
+			\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_redirect_legacy_page();
+			unset( $_GET['page'] );
+
+			// 空のプロフィール案内は追加能力の入口へ誘導する.
+			ob_start();
+			\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_profile_connections( wp_get_current_user() );
+			$html = ob_get_clean();
+			$this->assertStringContainsString( 'Learn how to connect an AI in', $html );
+			$this->assertStringContainsString( 'profile.php?page=vk-ai-connector-core-connections', $html );
+			$this->assertStringNotContainsString( 'Settings &gt;', $html );
+
+			// ユーザー列と本人の変更導線を別々に検証する.
+			$this->create_password( $user_id, 'Store AI' );
+			update_option( 'permalink_structure', '' );
+			add_filter( 'rest_url', $insecure_address );
+			foreach ( array( false, true ) as $edit_users ) {
+				if ( $edit_users ) {
+					wp_get_current_user()->add_cap( 'edit_users' );
+				}
+				ob_start();
+				\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_connections_page();
+				$html = ob_get_clean();
+				if ( $edit_users ) {
+					$this->assertStringContainsString( '>User</th>', $html );
+				} else {
+					$this->assertStringNotContainsString( '>User</th>', $html );
+				}
+				$this->assertStringContainsString( 'data-label="Operations entrusted to AI"', $html );
+				$this->assertStringContainsString( 'profile.php#vk-ai-connector-core-connections', $html );
+				$this->assertStringContainsString( '>Change</a>', $html );
+				$this->assertStringContainsString( 'Entrusted operations apply to every AI you connect.', $html );
+				$this->assertStringContainsString( 'Please ask the site administrator to check.', $html );
+				$this->assertStringContainsString( 'This site is not served over HTTPS, so the connection is not encrypted.', $html );
+				$this->assertStringNotContainsString( 'Unless you are only trying it on your own computer', $html );
+				foreach ( array( 'options-permalink.php', 'vk-ai-connector-core-warnings-link', 'id="vk-ai-connector-core-diagnose-run"', 'id="vk-ai-connector-core-diagnose-last"' ) as $hidden ) {
+					$this->assertStringNotContainsString( $hidden, $html );
+				}
+			}
+			$this->assertFalse( \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsRest::vk_ai_connector_core_can_run_diagnostics() );
+			$request = new WP_REST_Request( 'POST', '/vk-ai-connector-core/v1/diagnostics/evaluate' );
+			$request->set_param( 'observations', array( 'endpoint' => array( 'status' => 200 ) ) );
+			$this->assertSame( 403, rest_get_server()->dispatch( $request )->get_status() );
+			$hook = get_plugin_page_hookname( 'vk-ai-connector-core-connections', 'profile.php' );
+			wp_dequeue_script( 'vk-ai-connector-core-connections' );
+			\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_enqueue_connections_assets( $hook );
+			$this->assertTrue( wp_script_is( 'vk-ai-connector-core-connections', 'enqueued' ) );
+			wp_dequeue_script( 'vk-ai-connector-core-diagnostics' );
+			wp_scripts()->add_data( 'vk-ai-connector-core-diagnostics', 'data', '' );
+			\VektorInc\AiConnectorCore\Diagnostics\DiagnosticsSection::vk_ai_connector_core_enqueue_diagnostics_assets( $hook );
+			$this->assertEmpty( wp_scripts()->get_data( 'vk-ai-connector-core-diagnostics', 'data' ) );
+			$this->assertFalse( wp_script_is( 'vk-ai-connector-core-diagnostics', 'enqueued' ) );
+		} finally {
+			remove_filter( 'vk_ai_connector_core_connections_page_capabilities', $filter );
+			unset( $_GET['page'] );
+			remove_filter( 'rest_url', $insecure_address );
+			wp_scripts()->add_data( 'vk-ai-connector-core-diagnostics', 'data', $diagnostics_data );
+			foreach ( $saved as $name => $value ) {
+				$GLOBALS[ $name ] = $value;
+			}
+		}
+		// フィルターを外すと表示の入口も拒否する.
+		$this->make_die_and_redirect_throw();
+		$this->expectException( RuntimeException::class );
+		$this->expectExceptionMessage( 'die:You are not allowed to access this page.' );
+		\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_connections_page();
 	}
 }

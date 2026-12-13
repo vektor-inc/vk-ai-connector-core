@@ -816,3 +816,6 @@ msgstr "この操作は登録されていないため使えません。"
 
 msgid "The permission item could not be registered."
 msgstr "操作項目を登録できませんでした。"
+
+msgid "Entrusted operations apply to every AI you connect. Choose Change to open AI Connections on your profile."
+msgstr "任せる操作は、あなたがつないだ AI すべてに効きます。「変更」を押すと、プロフィールの「AI との接続」欄が開きます。"
