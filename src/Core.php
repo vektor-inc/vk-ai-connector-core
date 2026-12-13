@@ -110,14 +110,25 @@ class Core {
 	}
 
 	/**
+	 * 今の利用者が接続画面を開けるかを返す。
+	 *
+	 * @api
+	 * @return bool 接続画面を開ける場合は true。
+	 */
+	public static function can_access_connections_page(): bool {
+		return null !== OAuth\ConnectionsPageAccess::get_capability();
+	}
+
+	/**
 	 * 接続管理画面の URL を返す。後方互換性を守る公開入口。
 	 *
 	 * @api
-	 * @return string 管理者には設定画面、それ以外にはプロフィール欄の URL。
+	 * @return string 許可された利用者には接続画面、それ以外にはプロフィール欄の URL。
 	 */
 	public static function get_connections_url() {
-		if ( current_user_can( 'manage_options' ) ) {
-			return admin_url( 'options-general.php?page=' . OAuth\OauthConnectionsPage::vk_ai_connector_core_get_connections_page_slug() );
+		if ( self::can_access_connections_page() ) {
+			$parent = OAuth\ConnectionsPageAccess::get_parent_slug();
+			return admin_url( $parent . '?page=' . OAuth\OauthConnectionsPage::vk_ai_connector_core_get_connections_page_slug() );
 		}
 		return admin_url( 'profile.php#vk-ai-connector-core-connections' );
 	}
