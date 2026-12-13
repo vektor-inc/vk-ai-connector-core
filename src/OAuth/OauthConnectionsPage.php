@@ -145,7 +145,7 @@ class OauthConnectionsPage {
 	 */
 	public static function vk_ai_connector_core_register_connections_page() {
 		add_submenu_page(
-			current_user_can( 'manage_options' ) ? 'options-general.php' : 'profile.php',
+			ConnectionsPageAccess::get_parent_slug(),
 			__( 'VK AI Connector', 'vk-ai-connector-core' ),
 			__( 'VK AI Connector', 'vk-ai-connector-core' ),
 			ConnectionsPageAccess::get_capability() ?? 'do_not_allow',
@@ -498,7 +498,7 @@ class OauthConnectionsPage {
 				</table>
 			</div>
 		<?php endif; ?>
-		<p><?php echo esc_html( $is_admin ? __( 'Entrusted operations are set per user and apply to every AI connected as that user. Choose Change to open AI Connections on the user’s profile.', 'vk-ai-connector-core' ) : __( 'Entrusted operations apply to every AI you connect. Choose Change to open AI Connections on your profile.', 'vk-ai-connector-core' ) ); ?></p>
+		<p><?php echo esc_html( $show_user ? __( 'Entrusted operations are set per user and apply to every AI connected as that user. Choose Change to open AI Connections on the user’s profile.', 'vk-ai-connector-core' ) : __( 'Entrusted operations apply to every AI you connect. Choose Change to open AI Connections on your profile.', 'vk-ai-connector-core' ) ); ?></p>
 
 			<?php \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsSection::vk_ai_connector_core_render_diagnostics_section(); ?>
 	</div>
@@ -531,8 +531,10 @@ class OauthConnectionsPage {
 	 */
 	public static function vk_ai_connector_core_redirect_legacy_page() {
 		global $pagenow;
-		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- 読み取りだけ。
-		if ( in_array( $pagenow, array( 'users.php', 'profile.php' ), true ) && self::vk_ai_connector_core_get_connections_page_slug() === $page && ! ( 'profile.php' === $pagenow && \VektorInc\AiConnectorCore\Core::can_access_connections_page() && ! current_user_can( 'manage_options' ) ) ) {
+		$page                = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- 読み取りだけ。
+		$is_legacy_page      = in_array( $pagenow, array( 'users.php', 'profile.php' ), true ) && self::vk_ai_connector_core_get_connections_page_slug() === $page;
+		$is_own_profile_page = 'profile.php' === $pagenow && \VektorInc\AiConnectorCore\Core::can_access_connections_page() && ! current_user_can( 'manage_options' );
+		if ( $is_legacy_page && ! $is_own_profile_page ) {
 			wp_safe_redirect( \VektorInc\AiConnectorCore\Core::get_connections_url() );
 			exit;
 		}

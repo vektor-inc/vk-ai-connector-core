@@ -113,4 +113,4 @@ add_filter( 'vk_ai_connector_core_connections_page_capabilities', function ( $ca
 } );
 ```
 
-能力自体は同梱先でロールなどに付与してください。管理者は引き続き設定メニューから、追加能力の利用者はプロフィールメニューから開きます。アクセス可否は `Core::can_access_connections_page()`、入口 URL は `Core::get_connections_url()` で取得できます。この追加は、他人の接続操作・AI の操作・接続の診断の権限を付与しません。
+能力自体は同梱先でロールなどに付与してください。管理者は引き続き設定メニューから、追加能力の利用者はプロフィールメニューから開きます。アクセス可否は `Core::can_access_connections_page()`、入口 URL は `Core::get_connections_url()` で取得できます。この追加は、他人の接続操作・AI の操作・接続の診断の権限を付与しません。 `list_users` を持つ管理者以外の利用者では「ユーザー」メニューの下に出ます。

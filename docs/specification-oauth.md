@@ -134,11 +134,11 @@ AI（Claude Code・Claude のアプリ・Codex・ChatGPT のアプリ）が、�
 
 `vk_ai_connector_core_connections_page_capabilities` は初期値 `array( 'manage_options' )` の string[] を受け取り、いずれかの能力で許可する OR 条件です。追加用であり削除用ではありません。フィルターが削除しても `manage_options` は必ず含みます。配列以外の返り値、空文字や文字列以外の要素を捨てます。メニュー生成より前に登録してください。REST リクエストでも効くよう、管理画面限定のフックではなくプラグインの起動処理などに置きます。
 
-管理者は「設定 > VK AI Connector」 (`options-general.php?page=vk-ai-connector-core-connections`)、追加能力で許可された管理者以外は「プロフィール > VK AI Connector」 (`profile.php?page=vk-ai-connector-core-connections`) に同じ表示関数で登録します。後者のために「設定」親メニューは追加しません。許可がない場合、入口 URL は `profile.php#vk-ai-connector-core-connections` です。旧プロフィール URL は追加能力の利用者では有効な画面なので転送しません。プラグイン一覧リンクと切断後の既定の戻り先も、この入口 URL に従います。
+管理者は「設定 > VK AI Connector」 (`options-general.php?page=vk-ai-connector-core-connections`)、追加能力で許可された管理者以外は「プロフィール > VK AI Connector」 (`profile.php?page=vk-ai-connector-core-connections`) に同じ表示関数で登録します。後者のために「設定」親メニューは追加しません。許可がない場合、入口 URL は `profile.php#vk-ai-connector-core-connections` です。旧プロフィール URL は追加能力の利用者では有効な画面なので転送しません。プラグイン一覧リンクと切断後の既定の戻り先も、この入口 URL に従います。 `list_users` を持つ管理者以外の利用者では「ユーザー」メニューの下に出ます。
 
 管理者の表示は維持します。管理者以外の許可済み利用者には、パーマリンク警告から設定リンクを外し、HTTPS 警告とともに管理者への確認を依頼します。警告欄の下の診断リンクだけを隠し、「つないだあと」と接続 0 件の場合の診断リンクは残します。隠し方が 3 か所でそろっていないのは意図したものです（警告の文自体に管理者への確認依頼が入るため）。切断のお知らせ、アプリケーションパスワードの警告、接続手順、接続一覧と解除は表示します。
 
-接続一覧の注記は本人向けの文に替えます。管理者以外で `edit_users` がない場合のみユーザー列を隠します。「AI に任せる操作」列と「変更」は残し、本人のプロフィール欄へリンクします。各セルの `data-label` も残します。他人の接続の一覧は `edit_users`、操作は本人か `edit_user` という既存の判定を維持し、追加能力を流用しません。
+接続一覧の注記は、自分の行しか表示しない場合に本人向けの文に替えます。管理者以外で `edit_users` がない場合のみユーザー列を隠します。「AI に任せる操作」列と「変更」は残し、本人のプロフィール欄へリンクします。各セルの `data-label` も残します。他人の接続の一覧は `edit_users`、操作は本人か `edit_user` という既存の判定を維持し、追加能力を流用しません。
 
 プロフィールの空の接続欄は、管理者には「Settings > VK AI Connector」、追加能力の利用者には「VK AI Connector」のリンクで同じ接続案内を出します。許可のない利用者には管理者への問い合わせ案内を出します。
 

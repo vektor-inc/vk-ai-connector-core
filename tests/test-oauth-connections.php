@@ -768,7 +768,7 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 							do_action( $hook );
 							$this->fail( '転送される: ' . $hook );
 						} catch ( RuntimeException $e ) {
-							$this->assertSame( 'redirect:' . \VektorInc\AiConnectorCore\Core::get_connections_url(), $e->getMessage() );
+							$this->assertSame( 'redirect:' . ( 'administrator' === $role ? admin_url( 'options-general.php?page=vk-ai-connector-core-connections' ) : \VektorInc\AiConnectorCore\Core::get_connections_url() ), $e->getMessage() );
 						}
 					}
 				}
@@ -1007,7 +1007,17 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 			$this->assertFalse( \VektorInc\AiConnectorCore\Core::can_access_connections_page(), $role );
 		}
 		wp_set_current_user( 0 );
-		$this->assertFalse( \VektorInc\AiConnectorCore\Core::can_access_connections_page() );
+		$anonymous = static function ( $caps ) {
+			$caps[] = 'exist';
+			return $caps;
+		};
+		add_filter( $filter_name, $anonymous );
+		try {
+			$this->assertTrue( current_user_can( 'exist' ), '未ログインでも exist は成立する' ); // phpcs:ignore WordPress.WP.Capabilities.Unknown -- WordPress が特別扱いする能力の判定を検証する。
+			$this->assertFalse( \VektorInc\AiConnectorCore\Core::can_access_connections_page(), 'exist を許可しても未ログインは拒否する' );
+		} finally {
+			remove_filter( $filter_name, $anonymous );
+		}
 		wp_set_current_user( $admin_id );
 		$this->assertTrue( \VektorInc\AiConnectorCore\Core::can_access_connections_page() );
 
@@ -1031,6 +1041,7 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 		add_filter( $filter_name, $second, 20 );
 		try {
 			wp_set_current_user( $store_id );
+			$this->assertSame( 'profile.php', \VektorInc\AiConnectorCore\OAuth\ConnectionsPageAccess::get_parent_slug() );
 			$this->assertTrue( \VektorInc\AiConnectorCore\Core::can_access_connections_page() );
 			$this->assertSame( 'manage_store_connections', \VektorInc\AiConnectorCore\OAuth\ConnectionsPageAccess::get_capability() );
 			$this->assertSame( admin_url( 'profile.php?page=vk-ai-connector-core-connections' ), \VektorInc\AiConnectorCore\Core::get_connections_url() );
@@ -1041,6 +1052,7 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 			wp_set_current_user( 0 );
 			$this->assertFalse( \VektorInc\AiConnectorCore\Core::can_access_connections_page() );
 			wp_set_current_user( $admin_id );
+			$this->assertSame( 'options-general.php', \VektorInc\AiConnectorCore\OAuth\ConnectionsPageAccess::get_parent_slug() );
 			$this->assertTrue( \VektorInc\AiConnectorCore\Core::can_access_connections_page() );
 		} finally {
 			remove_filter( $filter_name, $filter );
@@ -1057,7 +1069,7 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 	 */
 	public function test_connections_page_custom_capability() {
 		global $submenu, $menu, $_registered_pages, $_parent_pages, $_wp_submenu_nopriv, $pagenow, $plugin_page;
-		$names            = array( 'submenu', 'menu', '_registered_pages', '_parent_pages', '_wp_submenu_nopriv', 'pagenow', 'plugin_page', 'admin_page_hooks' );
+		$names            = array( 'submenu', 'menu', '_registered_pages', '_parent_pages', '_wp_submenu_nopriv', 'pagenow', 'plugin_page', 'admin_page_hooks', '_wp_real_parent_file', '_GET', '_POST', '_REQUEST' );
 		$diagnostics_data = wp_scripts()->get_data( 'vk-ai-connector-core-diagnostics', 'data' );
 		$insecure_address = static function () {
 			return 'http://store.example/wp-json/mcp/mcp-oauth-server';
@@ -1090,9 +1102,10 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 			$pagenow     = 'options-general.php';
 			$plugin_page = '';
 			$this->assertFalse( user_can_access_admin_page() );
+			$this->make_die_and_redirect_throw();
 			$pagenow      = 'profile.php';
 			$_GET['page'] = 'vk-ai-connector-core-connections';
-			\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_redirect_legacy_page();
+			$this->assertNull( \VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_redirect_legacy_page(), '許可済みの本人のプロフィール画面は転送されない' );
 			unset( $_GET['page'] );
 
 			// 空のプロフィール案内は追加能力の入口へ誘導する.
@@ -1105,6 +1118,21 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 
 			// ユーザー列と本人の変更導線を別々に検証する.
 			$this->create_password( $user_id, 'Store AI' );
+			$other_id   = self::factory()->user->create( array( 'role' => 'author' ) );
+			$other_uuid = $this->create_password( $other_id, 'Private Other AI' );
+			$_POST      = array(
+				'user_id'  => $other_id,
+				'uuid'     => $other_uuid,
+				'_wpnonce' => wp_create_nonce( 'vk_ai_connector_core_revoke_' . $other_uuid ),
+			);
+			$_REQUEST   = $_POST;
+			try {
+				\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_handle_revoke_connection();
+				$this->fail( '切断処理後は転送される' );
+			} catch ( RuntimeException $e ) {
+				$this->assertSame( 'redirect:' . \VektorInc\AiConnectorCore\Core::get_connections_url(), $e->getMessage() );
+			}
+			$this->assertNotNull( WP_Application_Passwords::get_user_application_password( $other_id, $other_uuid ), '他人の接続は残る' );
 			update_option( 'permalink_structure', '' );
 			add_filter( 'rest_url', $insecure_address );
 			foreach ( array( false, true ) as $edit_users ) {
@@ -1116,13 +1144,16 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 				$html = ob_get_clean();
 				if ( $edit_users ) {
 					$this->assertStringContainsString( '>User</th>', $html );
+					$this->assertStringContainsString( 'Entrusted operations are set per user', $html );
+					$this->assertStringNotContainsString( 'Entrusted operations apply to every AI you connect.', $html );
 				} else {
 					$this->assertStringNotContainsString( '>User</th>', $html );
+					$this->assertStringNotContainsString( 'Private Other AI', $html );
+					$this->assertStringContainsString( 'Entrusted operations apply to every AI you connect.', $html );
 				}
 				$this->assertStringContainsString( 'data-label="Operations entrusted to AI"', $html );
 				$this->assertStringContainsString( 'profile.php#vk-ai-connector-core-connections', $html );
 				$this->assertStringContainsString( '>Change</a>', $html );
-				$this->assertStringContainsString( 'Entrusted operations apply to every AI you connect.', $html );
 				$this->assertStringContainsString( 'Please ask the site administrator to check.', $html );
 				$this->assertStringContainsString( 'This site is not served over HTTPS, so the connection is not encrypted.', $html );
 				$this->assertStringNotContainsString( 'Unless you are only trying it on your own computer', $html );
@@ -1130,6 +1161,16 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 					$this->assertStringNotContainsString( $hidden, $html );
 				}
 			}
+			// 本体が list_users の利用者に設定する親の対応で登録する.
+			wp_get_current_user()->add_cap( 'list_users' );
+			$GLOBALS['_wp_real_parent_file']['profile.php'] = 'users.php';
+			$GLOBALS['admin_page_hooks']['users.php']       = 'users';
+			\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_register_connections_page();
+			$this->assertSame( 'manage_store_connections', $submenu['users.php'][0][1] );
+			$this->assertArrayHasKey( 'users_page_vk-ai-connector-core-connections', $_registered_pages );
+			$pagenow     = 'users.php';
+			$plugin_page = 'vk-ai-connector-core-connections';
+			$this->assertTrue( user_can_access_admin_page() );
 			$this->assertFalse( \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsRest::vk_ai_connector_core_can_run_diagnostics() );
 			$request = new WP_REST_Request( 'POST', '/vk-ai-connector-core/v1/diagnostics/evaluate' );
 			$request->set_param( 'observations', array( 'endpoint' => array( 'status' => 200 ) ) );

@@ -14,6 +14,15 @@ namespace VektorInc\AiConnectorCore\OAuth;
  */
 class ConnectionsPageAccess {
 	/**
+	 * 現在の利用者の接続画面を登録する親メニューを返す。
+	 *
+	 * @return string 親メニューのスラッグ。
+	 */
+	public static function get_parent_slug(): string {
+		return current_user_can( 'manage_options' ) ? 'options-general.php' : 'profile.php';
+	}
+
+	/**
 	 * 今の利用者が持つ、許可された能力を一つ返す。
 	 *
 	 * @return string|null 許可する能力名。未ログインまたは能力がなければ null。

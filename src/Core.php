@@ -127,7 +127,7 @@ class Core {
 	 */
 	public static function get_connections_url() {
 		if ( self::can_access_connections_page() ) {
-			$parent = current_user_can( 'manage_options' ) ? 'options-general.php' : 'profile.php';
+			$parent = OAuth\ConnectionsPageAccess::get_parent_slug();
 			return admin_url( $parent . '?page=' . OAuth\OauthConnectionsPage::vk_ai_connector_core_get_connections_page_slug() );
 		}
 		return admin_url( 'profile.php#vk-ai-connector-core-connections' );
