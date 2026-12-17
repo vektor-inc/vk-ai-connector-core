@@ -242,17 +242,27 @@ class SiteEditorAbilitiesTest extends WP_UnitTestCase {
 			$this->assertNotWPError( $list );
 			$this->assertNotEmpty( $list['items'] );
 			$this->assertArrayHasKey( 'raw', $list['items'][0]['content'] );
-			foreach ( array( 'bad', 'other//index', 'vkac-block//../index', 'vkac-block//missing' ) as $id ) {
+			$invalid_ids = array(
+				'bad'                              => 'invalid_template_id',
+				'other//index'                     => 'invalid_template_id',
+				'vkac-block//../index'             => 'invalid_template_id',
+				'vkac-block//%2e%2e/index'         => 'invalid_template_id',
+				'vkac-block//%2E%2E%2Findex'       => 'invalid_template_id',
+				'vkac-block//header%2fextra'       => 'invalid_template_id',
+				'vkac-block//%252e%252e%252findex' => 'invalid_template_id',
+				'vkac-block//header%5c'            => 'invalid_template_id',
+				'vkac-block//header%'              => 'invalid_template_id',
+				'vkac-block//header%2'             => 'invalid_template_id',
+				'vkac-block//header%zz'            => 'invalid_template_id',
+				'vkac-block//missing'              => 'site_editor_not_found',
+			);
+			foreach ( $invalid_ids as $id => $expected ) {
 				foreach ( array( 'get', 'update', 'reset' ) as $operation ) {
-					$this->assertWPError(
-						$this->run_ability(
-							'vk-ai-connector-core/' . $operation . '-' . $resource,
-							array(
-								'id'      => $id,
-								'content' => '',
-							)
-						)
-					);
+					$input = array( 'id' => $id );
+					if ( 'update' === $operation ) {
+						$input['content'] = '';
+					}
+					$this->assertSame( 'vk_ai_connector_core_' . $expected, $this->error_code( $this->run_ability( 'vk-ai-connector-core/' . $operation . '-' . $resource, $input ) ), $operation . ': ' . $id );
 				}
 			}
 			$type = SiteEditorAbilities::resources()[ $resource ]['type'];
@@ -264,13 +274,133 @@ class SiteEditorAbilitiesTest extends WP_UnitTestCase {
 				)
 			);
 			wp_set_object_terms( $id, 'vkac-block', 'wp_theme' );
-			$this->assertWPError( $this->run_ability( 'vk-ai-connector-core/reset-' . $resource, array( 'id' => 'vkac-block//user-created' ) ) );
+			$this->assertSame( 'vk_ai_connector_core_no_theme_template', $this->error_code( $this->run_ability( 'vk-ai-connector-core/reset-' . $resource, array( 'id' => 'vkac-block//user-created' ) ) ) );
 			$this->assertNotNull( get_post( $id ) );
 		}
 		foreach ( array( 999999, self::factory()->post->create() ) as $id ) {
-			$this->assertWPError( $this->run_ability( 'vk-ai-connector-core/get-navigation', array( 'id' => $id ) ) );
+			$this->assertSame( 'vk_ai_connector_core_site_editor_not_found', $this->error_code( $this->run_ability( 'vk-ai-connector-core/get-navigation', array( 'id' => $id ) ) ) );
 		}
 	}
+
+	/**
+	 * プラグインの同名テンプレートがあってもテーマファイルなしの投稿と履歴を残す。
+	 *
+	 * @return void
+	 */
+	public function test_execute_reset_without_theme_file() {
+		$registered = register_block_template( 'vkac-test//user-created', array( 'content' => '<!-- wp:paragraph --><p>Plugin</p><!-- /wp:paragraph -->' ) );
+		$this->assertNotWPError( $registered );
+		try {
+			foreach ( array( 'template', 'template-part' ) as $resource ) {
+				$type = SiteEditorAbilities::resources()[ $resource ]['type'];
+				$id   = self::factory()->post->create(
+					array(
+						'post_type'    => $type,
+						'post_name'    => 'user-created',
+						'post_status'  => 'publish',
+						'post_content' => '<!-- wp:paragraph --><p>Custom</p><!-- /wp:paragraph -->',
+					)
+				);
+				wp_set_object_terms( $id, 'vkac-block', 'wp_theme' );
+				$revision_id = wp_save_post_revision( $id );
+				$this->assertNotEmpty( $revision_id );
+				$this->assertNotWPError( $revision_id );
+				$revisions = wp_get_post_revisions( $id );
+				$template  = get_block_template( 'vkac-block//user-created', $type );
+				$this->assertSame( 'custom', $template->source );
+				$this->assertFalse( $template->has_theme_file );
+				$this->assertNotNull( get_block_file_template( 'vkac-block//user-created', $type ) );
+
+				$result = $this->run_ability( 'vk-ai-connector-core/reset-' . $resource, array( 'id' => 'vkac-block//user-created' ) );
+				$this->assertSame( 'vk_ai_connector_core_no_theme_template', $this->error_code( $result ) );
+				$this->assertSame( $template->content, get_post( $id )->post_content );
+				$this->assertEquals( $revisions, wp_get_post_revisions( $id ) );
+			}
+		} finally {
+			unregister_block_template( 'vkac-test//user-created' );
+		}
+	}
+
+	/**
+	 * 履歴保存の失敗で更新を止め、同じ履歴がある場合は更新を続ける。
+	 *
+	 * @return void
+	 */
+	public function test_execute_update_revision_error() {
+		foreach ( SiteEditorAbilities::resources() as $resource => $definition ) {
+			$post_id = self::factory()->post->create(
+				array(
+					'post_type'    => $definition['type'],
+					'post_name'    => 'revision-test',
+					'post_status'  => 'publish',
+					'post_content' => '<!-- wp:paragraph --><p>Before</p><!-- /wp:paragraph -->',
+				)
+			);
+			wp_set_object_terms( $post_id, 'vkac-block', 'wp_theme' );
+			// 初期履歴を除き、次の履歴作成で確実に失敗させる.
+			foreach ( wp_get_post_revisions( $post_id ) as $revision ) {
+				wp_delete_post_revision( $revision->ID );
+			}
+			$before        = get_post( $post_id )->post_content;
+			$input         = array(
+				'id'      => 'navigation' === $resource ? $post_id : 'vkac-block//revision-test',
+				'content' => '<!-- wp:paragraph --><p>After</p><!-- /wp:paragraph -->',
+			);
+			$fail_revision = static function ( $maybe_empty, $postarr ) use ( $post_id ) {
+				return 'revision' === $postarr['post_type'] && $post_id === $postarr['post_parent'] ? true : $maybe_empty;
+			};
+			add_filter( 'wp_insert_post_empty_content', $fail_revision, 10, 2 );
+			try {
+				$result = $this->run_ability( 'vk-ai-connector-core/update-' . $resource, $input );
+				$this->assertSame( 'empty_content', $this->error_code( $result ) );
+				$this->assertSame( $before, get_post( $post_id )->post_content );
+			} finally {
+				remove_filter( 'wp_insert_post_empty_content', $fail_revision, 10 );
+			}
+
+			// 変更なしで履歴保存が null でも、更新は成功する.
+			$this->assertNotWPError( wp_save_post_revision( $post_id ) );
+			$this->assertNull( wp_save_post_revision( $post_id ) );
+			$this->assertNotWPError( $this->run_ability( 'vk-ai-connector-core/update-' . $resource, $input ) );
+			$this->assertSame( $input['content'], get_post( $post_id )->post_content );
+		}
+	}
+
+	/**
+	 * 一覧の通常スラッグと日本語のエンコード済み ID で取得・更新できる。
+	 *
+	 * @return void
+	 */
+	public function test_execute_encoded_template_id() {
+		foreach ( array( 'template', 'template-part' ) as $resource ) {
+			$type = SiteEditorAbilities::resources()[ $resource ]['type'];
+			foreach ( array( 'header', rawurlencode( '日本語' ) ) as $slug ) {
+				$post_id = self::factory()->post->create(
+					array(
+						'post_type'    => $type,
+						'post_name'    => strtolower( $slug ),
+						'post_status'  => 'publish',
+						'post_content' => '<!-- wp:paragraph --><p>Encoded</p><!-- /wp:paragraph -->',
+					)
+				);
+				wp_set_object_terms( $post_id, 'vkac-block', 'wp_theme' );
+				$list = $this->run_ability( 'vk-ai-connector-core/list-' . SiteEditorAbilities::resources()[ $resource ]['route'], array() );
+				$this->assertNotWPError( $list );
+				$id = 'vkac-block//' . get_post( $post_id )->post_name;
+				$this->assertContains( $id, wp_list_pluck( $list['items'], 'id' ) );
+				$result = $this->run_ability( 'vk-ai-connector-core/get-' . $resource, array( 'id' => $id ) );
+				$this->assertNotWPError( $result );
+				$this->assertSame( get_post( $post_id )->post_content, $result['content']['raw'] );
+				$input = array(
+					'id'      => $id,
+					'content' => '<!-- wp:paragraph --><p>Updated</p><!-- /wp:paragraph -->',
+				);
+				$this->assertNotWPError( $this->run_ability( 'vk-ai-connector-core/update-' . $resource, $input ) );
+				$this->assertSame( $input['content'], get_post( $post_id )->post_content );
+			}
+		}
+	}
+
 	/**
 	 * クラシックテーマでテンプレート操作を明確に拒否する。
 	 *

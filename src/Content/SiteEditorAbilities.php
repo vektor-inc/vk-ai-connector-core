@@ -135,7 +135,7 @@ class SiteEditorAbilities {
 	}
 
 	/**
-	 * 対象を検証し、本体の REST 操作を実行する。
+	 * 対象と復元元を検証し、更新前の履歴を確保して本体の REST 操作を実行する。
 	 *
 	 * @param array  $input 入力.
 	 * @param string $entity 対象.
@@ -153,8 +153,12 @@ class SiteEditorAbilities {
 		if ( 'list' !== $operation ) {
 			$id = $input['id'];
 			if ( $is_template ) {
+				// 一覧の日本語スラッグを受け付け、デコードで経路になる文字は拒否する.
 				$parts = is_string( $id ) ? explode( '//', $id ) : array();
-				if ( 2 !== count( $parts ) || get_stylesheet() !== $parts[0] || ! preg_match( '/^[a-zA-Z0-9_\/-]+$/D', $parts[1] ) ) {
+				if ( 2 !== count( $parts ) || get_stylesheet() !== $parts[0]
+					|| ! preg_match( '/^(?:[a-zA-Z0-9_\/-]|%[0-9a-fA-F]{2})+$/D', $parts[1] )
+					|| ! preg_match( '/^[a-zA-Z0-9_\/\x80-\xff-]+$/D', rawurldecode( $parts[1] ) )
+					|| preg_match( '/%2f/i', $parts[1] ) ) {
 					return AbilityCategory::vk_ai_connector_core_error( 'invalid_template_id', __( 'Use an ID returned by the current theme template list.', 'vk-ai-connector-core' ) );
 				}
 				$template = get_block_template( $id, $definition['type'] );
@@ -166,7 +170,8 @@ class SiteEditorAbilities {
 			if ( ! $exists ) {
 				return AbilityCategory::vk_ai_connector_core_error( 'site_editor_not_found', __( 'The requested site editor content does not exist; list the available items first.', 'vk-ai-connector-core' ), 404 );
 			}
-			if ( 'reset' === $operation && ! get_block_file_template( $id, $definition['type'] ) ) {
+			// ファイル取得関数はプラグイン登録にもフォールバックするため、実在情報で判定する.
+			if ( 'reset' === $operation && ! $template->has_theme_file ) {
 				return AbilityCategory::vk_ai_connector_core_error( 'no_theme_template', __( 'This template has no theme file to restore; nothing was deleted.', 'vk-ai-connector-core' ) );
 			}
 		}
@@ -175,7 +180,10 @@ class SiteEditorAbilities {
 		if ( 'update' === $operation ) {
 			$post_id = $is_template ? $template->wp_id : $post->ID;
 			if ( $post_id ) {
-				wp_save_post_revision( $post_id );
+				$revision = wp_save_post_revision( $post_id );
+				if ( is_wp_error( $revision ) ) {
+					return $revision;
+				}
 			}
 		}
 
