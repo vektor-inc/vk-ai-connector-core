@@ -140,3 +140,26 @@ add_action( 'vk_ai_connector_core_permissions_init', static function () {
 OAuth 許可画面は登録済み全項目を列挙し、all の初期拒否項目はプロフィールでオンにする案内に分けます。記事と画像の完全削除は Core に道具がないため常に不可と表示し、分類の削除が許可される場合は取り消せない旨も表示します。他プラグイン独自の削除操作の可否は各項目を確認してください。接続一覧は登録済み項目だけを数え、all の例外がある場合は「すべて（n 件を除く）」と表示します。
 
 確認用プラグインは `tests/fixtures/plugins/vk-ai-connector-core-permissions/`。テストではファイルを直接読み、登録一覧を各テストで作り直して他のテストへの影響を防ぎます。日本語翻訳は `.po` を編集し、gettext の `msgfmt` で `.mo` を生成します。
+
+
+## サイトエディターの操作（issue #51）
+
+すべて `vk-ai-connector-core/` 名前空間。接続ユーザーの `edit_theme_options` と「AI に任せる操作」の個別許可の両方が必要です。読み取り操作も個別に止められ、編集者には一覧も返しません。新規作成・削除は公開しません。
+
+- `list-templates` / `get-template` / `update-template` / `reset-template`
+- `list-template-parts` / `get-template-part` / `update-template-part` / `reset-template-part`
+- `list-navigation` / `get-navigation` / `update-navigation`
+
+一覧は `items` と `total` を返します。テンプレートは現在のテーマの全件、ナビゲーションは `page`（既定 1）・`per_page`（既定 100、最大 100）でページを指定できます。1 件取得・更新・リセットは本体 REST API の編集コンテキストのオブジェクト（`id`、`content.raw`、テンプレートでは `source`・`wp_id`・パーツでは `area` など）を返します。
+
+取得・更新・リセットには一覧で返された `id` が必要です。テンプレート ID は現在のテーマの `theme//slug`、ナビゲーション ID は正の整数です。他テーマ、不正形式、存在しない対象を拒否します。テンプレート操作はブロックテーマ限定です。クラシックテーマでは `vk_ai_connector_core_block_theme_required` を返しますが、ナビゲーション操作は利用できます。
+
+更新は必須の `content` にブロックマークアップ全体を渡します。メニュー項目の追加・順序変更もブロック全体の更新で行います。公開中の内容は直ちに表示へ反映されます。タイトル・状態・テーマ・パーツ領域などの変更は受け付けません。
+
+保存には `rest_do_request()` で本体の `/wp/v2/templates`・`/wp/v2/template-parts`・`/wp/v2/navigation` を使います。投稿を直接作る方式に比べ、テーマファイルから DB への初回保存、`wp_theme` と `wp_template_part_area`、サニタイズ、保存フックを本体に追従させられるためです。本体 REST API のエラーはそのまま返します。
+
+リセットはテーマファイルの存在を `get_block_file_template()` で確認し、本体 REST API に `source: theme` を渡します。DB のカスタマイズとその履歴を削除し、テーマファイルへ戻します。すでに元の状態なら取得だけ行います。ファイルに元がない利用者作成テンプレートは `vk_ai_connector_core_no_theme_template` で拒否し、削除しません。
+
+リビジョンは本体の履歴機構を使います。DB 保存済みの内容は更新直前にも `wp_save_post_revision()` で保存し、最初の DB 内容も次の更新時に失われないようにします。更新後の履歴は本体の保存フックが作ります。内容が変わらない更新では本体と同じく重複する履歴を作りません。履歴無効化や保持数の設定は本体に従います。
+
+テーマファイルからの初回 DB 保存は本体と同じ挙動に揃えます。本体の `WP_REST_Templates_Controller::update_item()` は新規 DB 保存を更新として扱わず、初回の履歴は作成されません。更新前のテーマファイルはリビジョンには入りませんが、リセットで戻せます。以後の更新では前の内容を履歴から戻せます。この違いと `wp_restore_post_revision()` による復元を PHPUnit で確認します。
