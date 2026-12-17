@@ -110,12 +110,14 @@ class SiteEditorAbilitiesTest extends WP_UnitTestCase {
 			$this->assertSame( 'theme', $reset['source'] );
 			$this->assertSame( $original, $reset['content']['raw'] );
 			$this->assertNull( get_post( $template->wp_id ) );
-			$this->assertNotWPError( $this->run_ability( 'vk-ai-connector-core/reset-' . $resource, array( 'id' => $id ) ) );
+			$reset_again = $this->run_ability( 'vk-ai-connector-core/reset-' . $resource, array( 'id' => $id ) );
+			$this->assertNotWPError( $reset_again );
+			$this->assertSame( $original, $reset_again['content']['raw'] );
 		}
 	}
 
 	/**
-	 * ナビゲーションのブロック更新と履歴復元を確認する。
+	 * ナビゲーションの更新・履歴復元と、取得内容・ページ指定を確認する。
 	 *
 	 * @return void
 	 */
@@ -146,10 +148,46 @@ class SiteEditorAbilitiesTest extends WP_UnitTestCase {
 			}
 		}
 		$this->assertSame( $before, get_post( $id )->post_content );
-		$this->assertNotWPError( $this->run_ability( 'vk-ai-connector-core/get-navigation', array( 'id' => $id ) ) );
-		$list = $this->run_ability( 'vk-ai-connector-core/list-navigation', array( 'per_page' => 1 ) );
+		$result = $this->run_ability( 'vk-ai-connector-core/get-navigation', array( 'id' => $id ) );
+		$this->assertNotWPError( $result );
+		$this->assertSame( $before, $result['content']['raw'] );
+
+		// 取得件数とページが効くことを、異なる内容の2件で確認する.
+		$second_id = self::factory()->post->create(
+			array(
+				'post_type'    => 'wp_navigation',
+				'post_status'  => 'publish',
+				'post_date'    => '2000-01-01 00:00:00',
+				'post_content' => $after,
+			)
+		);
+		$list      = $this->run_ability( 'vk-ai-connector-core/list-navigation', array( 'per_page' => 1 ) );
 		$this->assertNotWPError( $list );
+		$this->assertCount( 1, $list['items'] );
+		$this->assertSame( 2, $list['total'] );
 		$this->assertSame( $id, $list['items'][0]['id'] );
+		$this->assertSame( $before, $list['items'][0]['content']['raw'] );
+		$list = $this->run_ability(
+			'vk-ai-connector-core/list-navigation',
+			array(
+				'per_page' => 1,
+				'page'     => 2,
+			)
+		);
+		$this->assertNotWPError( $list );
+		$this->assertCount( 1, $list['items'] );
+		$this->assertSame( 2, $list['total'] );
+		$this->assertSame( $second_id, $list['items'][0]['id'] );
+		$this->assertSame( $after, $list['items'][0]['content']['raw'] );
+		$this->assertWPError(
+			$this->run_ability(
+				'vk-ai-connector-core/list-navigation',
+				array(
+					'per_page' => 1,
+					'page'     => 3,
+				)
+			)
+		);
 	}
 
 	/**
@@ -165,6 +203,19 @@ class SiteEditorAbilitiesTest extends WP_UnitTestCase {
 				$ability = wp_get_ability( 'vk-ai-connector-core/' . $name );
 				$input   = 'list' === $operation ? array() : array( 'id' => 'navigation' === $resource ? 1 : 'vkac-block//index' );
 				$this->assertNotNull( $ability );
+				$item = AiPermissions::items()[ str_replace( '-', '_', $name ) ];
+				if ( 'update' === $operation ) {
+					$this->assertStringContainsString( 'immediately', $ability->get_description() );
+					$this->assertStringContainsString( 'immediately', $item['note'] );
+				} elseif ( 'reset' === $operation ) {
+					$this->assertStringContainsString( 'revision history', $ability->get_description() );
+					$this->assertStringContainsString( 'cannot be undone', $ability->get_description() );
+					$this->assertStringContainsString( 'revision history', $item['note'] );
+					$this->assertStringContainsString( 'cannot be undone', $item['note'] );
+					$this->assertFalse( $item['default_denied'] );
+				} else {
+					$this->assertSame( '', $item['note'] );
+				}
 				$this->assertTrue( $ability->get_meta()['mcp']['public'] );
 				$this->assertSame( in_array( $operation, array( 'list', 'get' ), true ), $ability->get_meta()['annotations']['readonly'] );
 				$this->assertTrue( $ability->check_permissions( $input ) );
@@ -190,6 +241,7 @@ class SiteEditorAbilitiesTest extends WP_UnitTestCase {
 			$list = $this->run_ability( 'vk-ai-connector-core/list-' . SiteEditorAbilities::resources()[ $resource ]['route'], array() );
 			$this->assertNotWPError( $list );
 			$this->assertNotEmpty( $list['items'] );
+			$this->assertArrayHasKey( 'raw', $list['items'][0]['content'] );
 			foreach ( array( 'bad', 'other//index', 'vkac-block//../index', 'vkac-block//missing' ) as $id ) {
 				foreach ( array( 'get', 'update', 'reset' ) as $operation ) {
 					$this->assertWPError(

@@ -185,18 +185,18 @@ class AiPermissions {
 			),
 			'get_template'         => array(
 				'group' => 'SiteEditor',
-				'label' => __( 'Get templates', 'vk-ai-connector-core' ),
+				'label' => __( 'Get a template', 'vk-ai-connector-core' ),
 				'note'  => '',
 			),
 			'update_template'      => array(
 				'group' => 'SiteEditor',
-				'label' => __( 'Update templates', 'vk-ai-connector-core' ),
-				'note'  => '',
+				'label' => __( 'Update a template', 'vk-ai-connector-core' ),
+				'note'  => __( 'Changes appear on the site immediately.', 'vk-ai-connector-core' ),
 			),
 			'reset_template'       => array(
 				'group' => 'SiteEditor',
-				'label' => __( 'Reset templates', 'vk-ai-connector-core' ),
-				'note'  => '',
+				'label' => __( 'Reset a template', 'vk-ai-connector-core' ),
+				'note'  => __( 'Customizations and revision history are deleted and the theme file content is restored.', 'vk-ai-connector-core' ) . ' ' . __( 'This cannot be undone.', 'vk-ai-connector-core' ),
 			),
 			'list_template_parts'  => array(
 				'group' => 'SiteEditor',
@@ -205,18 +205,18 @@ class AiPermissions {
 			),
 			'get_template_part'    => array(
 				'group' => 'SiteEditor',
-				'label' => __( 'Get template parts', 'vk-ai-connector-core' ),
+				'label' => __( 'Get a template part', 'vk-ai-connector-core' ),
 				'note'  => '',
 			),
 			'update_template_part' => array(
 				'group' => 'SiteEditor',
-				'label' => __( 'Update template parts', 'vk-ai-connector-core' ),
-				'note'  => '',
+				'label' => __( 'Update a template part', 'vk-ai-connector-core' ),
+				'note'  => __( 'Changes appear on the site immediately.', 'vk-ai-connector-core' ),
 			),
 			'reset_template_part'  => array(
 				'group' => 'SiteEditor',
-				'label' => __( 'Reset template parts', 'vk-ai-connector-core' ),
-				'note'  => '',
+				'label' => __( 'Reset a template part', 'vk-ai-connector-core' ),
+				'note'  => __( 'Customizations and revision history are deleted and the theme file content is restored.', 'vk-ai-connector-core' ) . ' ' . __( 'This cannot be undone.', 'vk-ai-connector-core' ),
 			),
 			'list_navigation'      => array(
 				'group' => 'SiteEditor',
@@ -225,13 +225,13 @@ class AiPermissions {
 			),
 			'get_navigation'       => array(
 				'group' => 'SiteEditor',
-				'label' => __( 'Get navigation', 'vk-ai-connector-core' ),
+				'label' => __( 'Get a navigation menu', 'vk-ai-connector-core' ),
 				'note'  => '',
 			),
 			'update_navigation'    => array(
 				'group' => 'SiteEditor',
-				'label' => __( 'Update navigation', 'vk-ai-connector-core' ),
-				'note'  => '',
+				'label' => __( 'Update a navigation menu', 'vk-ai-connector-core' ),
+				'note'  => __( 'Changes appear on the site immediately.', 'vk-ai-connector-core' ),
 			),
 		);
 	}

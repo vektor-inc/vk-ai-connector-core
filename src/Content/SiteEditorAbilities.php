@@ -39,6 +39,12 @@ class SiteEditorAbilities {
 	 * @return void
 	 */
 	public static function register() {
+		$descriptions = array(
+			'list'   => __( 'Lists existing site editor content with raw block markup; navigation is paginated, templates return the complete current-theme collection.', 'vk-ai-connector-core' ),
+			'get'    => __( 'Gets existing site editor content with raw block markup.', 'vk-ai-connector-core' ),
+			'update' => __( 'Replaces existing block markup; changes appear on the live site immediately.', 'vk-ai-connector-core' ),
+			'reset'  => __( 'Permanently deletes template customizations and revision history and restores the theme file content; this cannot be undone.', 'vk-ai-connector-core' ),
+		);
 		foreach ( self::resources() as $entity => $definition ) {
 			$operations = 'navigation' === $entity ? array( 'list', 'get', 'update' ) : array( 'list', 'get', 'update', 'reset' );
 			foreach ( $operations as $operation ) {
@@ -81,7 +87,7 @@ class SiteEditorAbilities {
 					'vk-ai-connector-core/' . $name,
 					array(
 						'label'               => \VektorInc\AiConnectorCore\Permissions\AiPermissions::items()[ str_replace( '-', '_', $name ) ]['label'],
-						'description'         => 'list' === $operation ? __( 'Lists existing site editor content with raw block markup; navigation is paginated, templates return the complete current-theme collection.', 'vk-ai-connector-core' ) : __( 'Operates on existing site editor content only; update replaces block markup and reset restores a template from its theme file.', 'vk-ai-connector-core' ),
+						'description'         => $descriptions[ $operation ],
 						'input_schema'        => array(
 							'type'                 => 'object',
 							'additionalProperties' => false,
@@ -186,7 +192,12 @@ class SiteEditorAbilities {
 		} elseif ( $reset_custom ) {
 			$params['source'] = 'theme';
 		}
-		$request->set_body_params( $params );
+		// GET は本文を参照しないため、取得条件をクエリーに渡す.
+		if ( 'GET' === $request->get_method() ) {
+			$request->set_query_params( $params );
+		} else {
+			$request->set_body_params( $params );
+		}
 		$response = rest_do_request( $request );
 		if ( $response->is_error() ) {
 			return $response->as_error();

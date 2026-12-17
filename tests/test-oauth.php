@@ -258,6 +258,40 @@ class OauthTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * 各リセットの許可時だけ、履歴も失われる警告を英語と日本語で示す。
+	 *
+	 * @return void
+	 */
+	public function test_consent_reset_warning() {
+		$user_id = self::factory()->user->create();
+		wp_set_current_user( $user_id );
+		foreach ( array( 'en_US', 'ja' ) as $language ) {
+			$locale_filter = static function () use ( $language ) {
+				return $language;
+			};
+			add_filter( 'locale', $locale_filter );
+			try {
+				if ( 'ja' === $language ) {
+					$this->load_japanese();
+				}
+				$warning = 'ja' === $language ? 'テンプレートやテンプレートパーツを元に戻す操作は、カスタマイズと編集履歴を完全に削除し、元に戻せません。' : 'Resetting templates or template parts permanently deletes customizations and revision history and cannot be undone.';
+				foreach ( array( array(), array( 'reset_template' ), array( 'reset_template_part' ), array( 'reset_template', 'reset_template_part' ) ) as $allowed ) {
+					\VektorInc\AiConnectorCore\Permissions\AiPermissions::save( $user_id, 'select', $allowed );
+					$text = str_replace( "\u{2060}", '', \VektorInc\AiConnectorCore\OAuth\OauthConsentText::vk_ai_connector_core_get_consent_text() );
+					if ( $allowed ) {
+						$this->assertSame( 1, substr_count( $text, $warning ) );
+					} else {
+						$this->assertStringNotContainsString( $warning, $text );
+					}
+				}
+			} finally {
+				remove_filter( 'locale', $locale_filter );
+				unload_textdomain( 'vk-ai-connector-core' );
+			}
+		}
+	}
+
+	/**
 	 * 日本語の禁則文字と書式の保持を確かめる.
 	 *
 	 * @return void

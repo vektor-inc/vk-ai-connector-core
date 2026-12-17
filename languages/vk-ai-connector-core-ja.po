@@ -824,36 +824,36 @@ msgid "Site editor"
 msgstr "サイトエディター"
 
 msgid "List templates"
-msgstr "テンプレートを一覧を取得"
+msgstr "テンプレートの一覧を取得"
 
-msgid "Get templates"
-msgstr "テンプレートを1 件取得"
+msgid "Get a template"
+msgstr "テンプレートを1件取得"
 
-msgid "Update templates"
+msgid "Update a template"
 msgstr "テンプレートを更新"
 
-msgid "Reset templates"
+msgid "Reset a template"
 msgstr "テンプレートを元に戻す"
 
 msgid "List template parts"
-msgstr "テンプレートパーツを一覧を取得"
+msgstr "テンプレートパーツの一覧を取得"
 
-msgid "Get template parts"
-msgstr "テンプレートパーツを1 件取得"
+msgid "Get a template part"
+msgstr "テンプレートパーツを1件取得"
 
-msgid "Update template parts"
+msgid "Update a template part"
 msgstr "テンプレートパーツを更新"
 
-msgid "Reset template parts"
+msgid "Reset a template part"
 msgstr "テンプレートパーツを元に戻す"
 
 msgid "List navigation"
-msgstr "ナビゲーションを一覧を取得"
+msgstr "ナビゲーションの一覧を取得"
 
-msgid "Get navigation"
-msgstr "ナビゲーションを1 件取得"
+msgid "Get a navigation menu"
+msgstr "ナビゲーションを1件取得"
 
-msgid "Update navigation"
+msgid "Update a navigation menu"
 msgstr "ナビゲーションを更新"
 
 msgid "You cannot edit the site appearance; ask an administrator to perform this operation."
@@ -874,5 +874,20 @@ msgstr "このテンプレートには復元元のテーマファイルがあり
 msgid "Lists existing site editor content with raw block markup; navigation is paginated, templates return the complete current-theme collection."
 msgstr "サイトエディターの内容をブロックマークアップ付きで一覧取得します（ナビゲーションはページ指定、テンプレートは現在のテーマの全件）。"
 
-msgid "Operates on existing site editor content only; update replaces block markup and reset restores a template from its theme file."
-msgstr "既存のサイトエディターの内容を操作します（更新はブロック全体を置き換え、リセットはテーマファイルの内容に戻します）。"
+msgid "Changes appear on the site immediately."
+msgstr "変更はサイトの表示にすぐ反映されます。"
+
+msgid "Customizations and revision history are deleted and the theme file content is restored."
+msgstr "カスタマイズと編集履歴が削除され、テーマのファイルの内容に戻ります。"
+
+msgid "Resetting templates or template parts permanently deletes customizations and revision history and cannot be undone."
+msgstr "テンプレートやテンプレートパーツを元に戻す操作は、カスタマイズと編集履歴を完全に削除し、元に戻せません。"
+
+msgid "Gets existing site editor content with raw block markup."
+msgstr "既存のサイトエディターの内容をブロックマークアップ付きで取得します。"
+
+msgid "Replaces existing block markup; changes appear on the live site immediately."
+msgstr "既存のブロックマークアップを置き換えます。変更は公開中のサイトにすぐ反映されます。"
+
+msgid "Permanently deletes template customizations and revision history and restores the theme file content; this cannot be undone."
+msgstr "テンプレートのカスタマイズと編集履歴を完全に削除し、テーマのファイルの内容に戻します。この操作は元に戻せません。"
