@@ -402,6 +402,65 @@ class SiteEditorAbilitiesTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * エンコードされた ASCII スラッグの取得・更新・リセットが別投稿に届かない。
+	 *
+	 * @return void
+	 */
+	public function test_execute_percent_encoded_ascii_template_id() {
+		foreach ( array(
+			'template'      => array( 'index', 'in%64ex' ),
+			'template-part' => array( 'header', 'he%61der' ),
+		) as $resource => $slugs ) {
+			$type     = SiteEditorAbilities::resources()[ $resource ]['type'];
+			$post_ids = array();
+			// デコードすると同名になる二つの投稿を、異なる内容で用意する.
+			foreach ( $slugs as $slug ) {
+				$post_id           = self::factory()->post->create(
+					array(
+						'post_type'    => $type,
+						'post_name'    => $slug,
+						'post_status'  => 'publish',
+						'post_content' => '<!-- wp:paragraph --><p>' . $slug . '</p><!-- /wp:paragraph -->',
+					)
+				);
+				$post_ids[ $slug ] = $post_id;
+				wp_set_object_terms( $post_id, 'vkac-block', 'wp_theme' );
+				$this->assertSame( $slug, get_post( $post_id )->post_name );
+			}
+			$plain_id      = $post_ids[ $slugs[0] ];
+			$encoded_id    = $post_ids[ $slugs[1] ];
+			$plain_content = get_post( $plain_id )->post_content;
+			$original      = get_post( $encoded_id )->post_content;
+			$id            = 'vkac-block//' . $slugs[1];
+			$theme_content = get_block_file_template( $id, $type )->content;
+			$revisions     = array_keys( wp_get_post_revisions( $plain_id ) );
+
+			// 取得・更新・削除の各段階で、指定した投稿だけが対象になることを確認する.
+			foreach ( array( 'get', 'update', 'reset' ) as $operation ) {
+				$input = array( 'id' => $id );
+				if ( 'update' === $operation ) {
+					$input['content'] = '<!-- wp:paragraph --><p>Updated encoded slug</p><!-- /wp:paragraph -->';
+				}
+				$result = $this->run_ability( 'vk-ai-connector-core/' . $operation . '-' . $resource, $input );
+				$this->assertNotWPError( $result );
+				$this->assertSame( $id, $result['id'] );
+				$this->assertSame( $plain_content, get_post( $plain_id )->post_content );
+				$this->assertSame( $revisions, array_keys( wp_get_post_revisions( $plain_id ) ) );
+				if ( 'reset' === $operation ) {
+					$this->assertNull( get_post( $encoded_id ) );
+					$this->assertSame( 'theme', $result['source'] );
+					$this->assertSame( $theme_content, $result['content']['raw'] );
+				} else {
+					$expected = 'get' === $operation ? $original : $input['content'];
+					$this->assertSame( $encoded_id, $result['wp_id'] );
+					$this->assertSame( $expected, $result['content']['raw'] );
+					$this->assertSame( $expected, get_post( $encoded_id )->post_content );
+				}
+			}
+		}
+	}
+
+	/**
 	 * クラシックテーマでテンプレート操作を明確に拒否する。
 	 *
 	 * @return void

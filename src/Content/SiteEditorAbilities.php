@@ -187,8 +187,12 @@ class SiteEditorAbilities {
 			}
 		}
 
+		// 本体 REST のデコード後も事前確認と同じ ID になるよう、既存の % を保護する.
+		$route = '/wp/v2/' . $definition['route'];
+		if ( 'list' !== $operation ) {
+			$route .= '/' . ( $is_template ? str_replace( '%', '%25', $input['id'] ) : $input['id'] );
+		}
 		// 内部 REST リクエストでも本体の権限・入力検証・保存フックを通す.
-		$route        = '/wp/v2/' . $definition['route'] . ( 'list' === $operation ? '' : '/' . $input['id'] );
 		$reset_custom = 'reset' === $operation && 'custom' === $template->source;
 		$request      = new \WP_REST_Request( 'update' === $operation || $reset_custom ? 'POST' : 'GET', $route );
 		$params       = array( 'context' => 'edit' );
