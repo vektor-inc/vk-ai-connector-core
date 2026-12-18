@@ -13,6 +13,10 @@
 		"format": "composer install && composer format"
 	},
 	"devDependencies": {
-		"@wordpress/env": "^10.0.0"
+		"@wordpress/env": "^12.4.1"
+	},
+	"overrides": {
+		"rimraf": "^6.1.5",
+		"qs": "^6.16.1"
 	}
 }
