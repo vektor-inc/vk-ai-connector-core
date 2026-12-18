@@ -50,19 +50,6 @@ Claude や Codex などの AI から WordPress サイトの記事を編集でき
 
 ブロックを崩さずに組む、ブロックパターンでページを作る、といった「つないだ後の価値」は、このリポジトリでは扱いません。Abilities API は道具の登録をプラグインごとに分けられるので、VK Site Builder などが自分の道具を別に登録できます。
 
-## 進め方
-
-| 段階 | 確かめること | つなぎ方 |
-|---|---|---|
-| 1 | 手元の開発環境で、Claude Code からつながる | アプリケーションパスワード（WordPress 標準の、外部アプリ用のパスワード）で仮につなぐ |
-| 2 | Claude Code から、下書きの作成・書き換え・画像の登録ができる | 同上 |
-| 3 | ログインして「許可」を押すだけでつながる | OAuth |
-| 4 | 公開したテストサイトで、Claude のアプリと Codex からつながる | OAuth |
-
-段階 1・2 は、窓口と道具が動くことだけを先に確かめるための仮のつなぎ方です。一般のユーザーに届けるのは段階 3 以降の形です。
-
-段階 1 の仮のつなぎ方と、段階 3 のログインして「許可」でつなぐ方法（OAuth）は、[docs/connect-claude-code.md](docs/connect-claude-code.md) を参照してください。段階 3 の仕様は [docs/specification-oauth.md](docs/specification-oauth.md) です。
-
 ## 材料
 
 - **窓口**: WordPress 公式の MCP Adapter（`wordpress/mcp-adapter`、2026-11 時点で 0.7.2）に乗る
@@ -71,6 +58,7 @@ Claude や Codex などの AI から WordPress サイトの記事を編集でき
 
 ## 関連
 
+- Claude Code からのつなぎ方: [docs/connect-claude-code.md](docs/connect-claude-code.md)
 - 構想メモ: `vk-ai-editmate` リポジトリの `docs/local-agent-concept.md`（「方式 C: プラグイン内蔵 Remote MCP」がこのプラグインにあたる）
 - 流用元: `vektor-inc-post-updater` リポジトリ
 

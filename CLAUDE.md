@@ -1,6 +1,6 @@
 # VK AI Connect 開発ルール
 
-Claude や Codex などの AI から WordPress サイトの記事を直接編集できるようにするプラグイン（実験段階）。目的の詳細は README.md を参照。
+Claude や Codex などの AI から WordPress サイトの記事を直接編集できるようにするプラグイン。目的の詳細は README.md を参照。
 
 ## ディレクトリ構成
 
@@ -29,4 +29,4 @@ Claude や Codex などの AI から WordPress サイトの記事を直接編集
 
 - コーディング規約は WordPress Coding Standards に従う（`phpcs.xml.dist`）
 - 関数・メソッドには PHPDoc を書き、新規作成・変更したら PHPUnit テストを書く
-- 現在は実験段階のため、changelog（readme.txt / CHANGELOG.md）は書かない
+- changelog は `CHANGELOG.md` に書く。書き方は vk-agents の changelog ルールに従う

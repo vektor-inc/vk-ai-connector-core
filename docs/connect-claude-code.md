@@ -62,7 +62,7 @@ VK_AI_CONNECTOR_CORE_ADMIN_PASSWORD=<管理者のパスワード> CLIENT_ID=http
 
 ## 仮のつなぎ方（アプリケーションパスワード）
 
-アプリケーションパスワードで、Claude Code から手元の WordPress につなぐ手順です。検証用の仮のつなぎ方で、README の「進め方」の段階 1 にあたります。
+アプリケーションパスワードで、Claude Code から手元の WordPress につなぐ手順です。検証用の仮のつなぎ方です。
 
 ## 注意（先にお読みください）
 
