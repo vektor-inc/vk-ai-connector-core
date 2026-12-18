@@ -2,8 +2,6 @@
 
 Claude や Codex などの AI から WordPress サイトの記事を編集できるようにする、プラグイン同梱用のライブラリです。リポジトリ直下の `vk-ai-connect.php` は開発・検証用の薄い起動ファイルです。
 
-**実験用のリポジトリです。** 「プラグインを入れるだけで AI とサイトがつながる」が実現できるかを確かめています。本番サイトには入れないでください。
-
 ## 何を解決したいか
 
 今、AI から WordPress の記事を書き換えるには、開発者向けの準備が要ります。たとえば社内で使っている Vektor Inc Post Updater（vektor-inc.co.jp に記事を投稿するためのプラグイン）では、次の作業が必要です。
@@ -70,14 +68,6 @@ Claude や Codex などの AI から WordPress サイトの記事を編集でき
 - **窓口**: WordPress 公式の MCP Adapter（`wordpress/mcp-adapter`、2026-11 時点で 0.7.2）に乗る
 - **ログインして「許可」**: 既存のライブラリ `wp-media/mcp-oauth`（MCP Adapter 向けの OAuth 層、GPL-2.0+）を同梱して使う（組み込み済み。仕様は [docs/specification-oauth.md](docs/specification-oauth.md)）
 - **基本の道具**: Vektor Inc Post Updater の処理（下書きの作成・画像の登録・公開）を移して使う
-
-## 未決事項
-
-- 製品として育てるか、VK Site Builder などに取り込むか（実験の結果を見て決める）
-- 権限の段階（下書きだけ／公開もできる）を、どこで・誰が選ぶか
-- レンタルサーバーやセキュリティ系プラグインが接続を止める場合の案内（接続診断）
-- Claude・Codex それぞれの利用規約の再確認（ユーザーが自分の AI に道具を追加する形であること）
-- 無料プランの AI では使えない場合の扱い
 
 ## 関連
 
