@@ -38,9 +38,10 @@ class AiPermissions {
 		}
 		self::$items = array();
 		$groups      = array(
-			'Posts'  => __( 'Posts', 'vk-ai-connector-core' ),
-			'Terms'  => __( 'Categories and tags', 'vk-ai-connector-core' ),
-			'Images' => __( 'Images', 'vk-ai-connector-core' ),
+			'Posts'      => __( 'Posts', 'vk-ai-connector-core' ),
+			'Terms'      => __( 'Categories and tags', 'vk-ai-connector-core' ),
+			'Images'     => __( 'Images', 'vk-ai-connector-core' ),
+			'SiteEditor' => __( 'Site editor', 'vk-ai-connector-core' ),
 		);
 		foreach ( self::core_items() as $key => $item ) {
 			self::store_item(
@@ -87,7 +88,7 @@ class AiPermissions {
 	 * @return bool 有効な形式か。
 	 */
 	public static function valid_key( $key ) {
-		return is_string( $key ) && ( in_array( $key, array( 'draft', 'live', 'publish', 'trash', 'term_write', 'term_delete', 'image' ), true ) || 1 === preg_match( '/^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/D', $key ) );
+		return is_string( $key ) && ( array_key_exists( $key, self::core_items() ) || 1 === preg_match( '/^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/D', $key ) );
 	}
 
 	/**
@@ -142,40 +143,95 @@ class AiPermissions {
 	 */
 	private static function core_items() {
 		return array(
-			'draft'       => array(
+			'draft'                => array(
 				'group' => 'Posts',
 				'label' => __( 'Create or rewrite drafts', 'vk-ai-connector-core' ),
 				'note'  => '',
 			),
-			'live'        => array(
+			'live'                 => array(
 				'group' => 'Posts',
 				'label' => __( 'Rewrite published posts', 'vk-ai-connector-core' ),
 				'note'  => __( 'Changes appear on the site immediately. Scheduled and private posts are included.', 'vk-ai-connector-core' ),
 			),
-			'publish'     => array(
+			'publish'              => array(
 				'group' => 'Posts',
 				'label' => __( 'Publish drafts', 'vk-ai-connector-core' ),
 				'note'  => __( 'Published posts appear on the site immediately.', 'vk-ai-connector-core' ),
 			),
-			'trash'       => array(
+			'trash'                => array(
 				'group' => 'Posts',
 				'label' => __( 'Move posts to the trash', 'vk-ai-connector-core' ),
 				'note'  => __( 'Published posts disappear from the site. Posts in the trash can be restored by a person.', 'vk-ai-connector-core' ),
 			),
-			'term_write'  => array(
+			'term_write'           => array(
 				'group' => 'Terms',
 				'label' => __( 'Create or edit terms', 'vk-ai-connector-core' ),
 				'note'  => '',
 			),
-			'term_delete' => array(
+			'term_delete'          => array(
 				'group' => 'Terms',
 				'label' => __( 'Delete terms', 'vk-ai-connector-core' ),
 				'note'  => __( 'This cannot be undone.', 'vk-ai-connector-core' ),
 			),
-			'image'       => array(
+			'image'                => array(
 				'group' => 'Images',
 				'label' => __( 'Upload images', 'vk-ai-connector-core' ),
 				'note'  => '',
+			),
+			'list_templates'       => array(
+				'group' => 'SiteEditor',
+				'label' => __( 'List templates', 'vk-ai-connector-core' ),
+				'note'  => '',
+			),
+			'get_template'         => array(
+				'group' => 'SiteEditor',
+				'label' => __( 'Get a template', 'vk-ai-connector-core' ),
+				'note'  => '',
+			),
+			'update_template'      => array(
+				'group' => 'SiteEditor',
+				'label' => __( 'Update a template', 'vk-ai-connector-core' ),
+				'note'  => __( 'Changes appear on the site immediately.', 'vk-ai-connector-core' ),
+			),
+			'reset_template'       => array(
+				'group' => 'SiteEditor',
+				'label' => __( 'Reset a template', 'vk-ai-connector-core' ),
+				'note'  => __( 'Customizations and revision history are deleted and the theme file content is restored.', 'vk-ai-connector-core' ) . ' ' . __( 'This cannot be undone.', 'vk-ai-connector-core' ),
+			),
+			'list_template_parts'  => array(
+				'group' => 'SiteEditor',
+				'label' => __( 'List template parts', 'vk-ai-connector-core' ),
+				'note'  => '',
+			),
+			'get_template_part'    => array(
+				'group' => 'SiteEditor',
+				'label' => __( 'Get a template part', 'vk-ai-connector-core' ),
+				'note'  => '',
+			),
+			'update_template_part' => array(
+				'group' => 'SiteEditor',
+				'label' => __( 'Update a template part', 'vk-ai-connector-core' ),
+				'note'  => __( 'Changes appear on the site immediately.', 'vk-ai-connector-core' ),
+			),
+			'reset_template_part'  => array(
+				'group' => 'SiteEditor',
+				'label' => __( 'Reset a template part', 'vk-ai-connector-core' ),
+				'note'  => __( 'Customizations and revision history are deleted and the theme file content is restored.', 'vk-ai-connector-core' ) . ' ' . __( 'This cannot be undone.', 'vk-ai-connector-core' ),
+			),
+			'list_navigation'      => array(
+				'group' => 'SiteEditor',
+				'label' => __( 'List navigation', 'vk-ai-connector-core' ),
+				'note'  => '',
+			),
+			'get_navigation'       => array(
+				'group' => 'SiteEditor',
+				'label' => __( 'Get a navigation menu', 'vk-ai-connector-core' ),
+				'note'  => '',
+			),
+			'update_navigation'    => array(
+				'group' => 'SiteEditor',
+				'label' => __( 'Update a navigation menu', 'vk-ai-connector-core' ),
+				'note'  => __( 'Changes appear on the site immediately.', 'vk-ai-connector-core' ),
 			),
 		);
 	}
@@ -291,6 +347,17 @@ class AiPermissions {
 	public static function item_for_ability( $name, $input ) {
 		$operation = substr( $name, strlen( 'vk-ai-connector-core/' ) );
 		$map       = array(
+			'list-templates'       => 'list_templates',
+			'get-template'         => 'get_template',
+			'update-template'      => 'update_template',
+			'reset-template'       => 'reset_template',
+			'list-template-parts'  => 'list_template_parts',
+			'get-template-part'    => 'get_template_part',
+			'update-template-part' => 'update_template_part',
+			'reset-template-part'  => 'reset_template_part',
+			'list-navigation'      => 'list_navigation',
+			'get-navigation'       => 'get_navigation',
+			'update-navigation'    => 'update_navigation',
 			'create-term'          => 'term_write',
 			'update-term'          => 'term_write',
 			'delete-term'          => 'term_delete',

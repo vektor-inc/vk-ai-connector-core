@@ -85,6 +85,7 @@ class Core {
 		add_action( 'wp_abilities_api_init', array( Content\PostTypes::class, 'vk_ai_connector_core_register_list_post_types_ability' ) );
 		add_action( 'wp_abilities_api_init', array( Content\PostAbilities::class, 'vk_ai_connector_core_register_post_abilities' ) );
 		add_action( 'wp_abilities_api_init', array( Content\TermAbilities::class, 'register' ) );
+		add_action( 'wp_abilities_api_init', array( Content\SiteEditorAbilities::class, 'register' ) );
 		add_action( 'wp_abilities_api_init', array( Media\ImageUpload::class, 'vk_ai_connector_core_register_upload_media_ability' ) );
 		add_action( 'wp_abilities_api_init', array( Media\UploadToken::class, 'vk_ai_connector_core_register_request_media_upload_ability' ) );
 		add_action( 'rest_api_init', array( Media\UploadEndpoint::class, 'vk_ai_connector_core_register_upload_route' ) );

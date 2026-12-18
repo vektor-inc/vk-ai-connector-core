@@ -819,3 +819,75 @@ msgstr "操作項目を登録できませんでした。"
 
 msgid "Entrusted operations apply to every AI you connect. Choose Change to open AI Connections on your profile."
 msgstr "任せる操作は、あなたがつないだ AI すべてに効きます。「変更」を押すと、プロフィールの「AI との接続」欄が開きます。"
+
+msgid "Site editor"
+msgstr "サイトエディター"
+
+msgid "List templates"
+msgstr "テンプレートの一覧を取得"
+
+msgid "Get a template"
+msgstr "テンプレートを1件取得"
+
+msgid "Update a template"
+msgstr "テンプレートを更新"
+
+msgid "Reset a template"
+msgstr "テンプレートを元に戻す"
+
+msgid "List template parts"
+msgstr "テンプレートパーツの一覧を取得"
+
+msgid "Get a template part"
+msgstr "テンプレートパーツを1件取得"
+
+msgid "Update a template part"
+msgstr "テンプレートパーツを更新"
+
+msgid "Reset a template part"
+msgstr "テンプレートパーツを元に戻す"
+
+msgid "List navigation"
+msgstr "ナビゲーションの一覧を取得"
+
+msgid "Get a navigation menu"
+msgstr "ナビゲーションを1件取得"
+
+msgid "Update a navigation menu"
+msgstr "ナビゲーションを更新"
+
+msgid "You cannot edit the site appearance; ask an administrator to perform this operation."
+msgstr "サイトの外観を編集する権限がありません。管理者に操作を依頼してください。"
+
+msgid "Template operations require an active block theme."
+msgstr "テンプレート操作にはブロックテーマの有効化が必要です。"
+
+msgid "Use an ID returned by the current theme template list."
+msgstr "現在のテーマのテンプレート一覧で返された ID を指定してください。"
+
+msgid "The requested site editor content does not exist; list the available items first."
+msgstr "指定したサイトエディターの内容が存在しません。先に一覧を取得してください。"
+
+msgid "This template has no theme file to restore; nothing was deleted."
+msgstr "このテンプレートには復元元のテーマファイルがありません。削除は行っていません。"
+
+msgid "Lists existing site editor content with raw block markup; navigation is paginated, templates return the complete current-theme collection."
+msgstr "サイトエディターの内容をブロックマークアップ付きで一覧取得します（ナビゲーションはページ指定、テンプレートは現在のテーマの全件）。"
+
+msgid "Changes appear on the site immediately."
+msgstr "変更はサイトの表示にすぐ反映されます。"
+
+msgid "Customizations and revision history are deleted and the theme file content is restored."
+msgstr "カスタマイズと編集履歴が削除され、テーマのファイルの内容に戻ります。"
+
+msgid "Resetting templates or template parts permanently deletes customizations and revision history and cannot be undone."
+msgstr "テンプレートやテンプレートパーツを元に戻す操作は、カスタマイズと編集履歴を完全に削除し、元に戻せません。"
+
+msgid "Gets existing site editor content with raw block markup."
+msgstr "既存のサイトエディターの内容をブロックマークアップ付きで取得します。"
+
+msgid "Replaces existing block markup; changes appear on the live site immediately."
+msgstr "既存のブロックマークアップを置き換えます。変更は公開中のサイトにすぐ反映されます。"
+
+msgid "Permanently deletes template customizations and revision history and restores the theme file content; this cannot be undone."
+msgstr "テンプレートのカスタマイズと編集履歴を完全に削除し、テーマのファイルの内容に戻します。この操作は元に戻せません。"

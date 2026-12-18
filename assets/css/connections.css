@@ -288,7 +288,8 @@
 		width: 144px;
 	}
 	.vk-ai-permissions-table thead th:nth-child(2) {
-		width: 224px;
+		/* 長い操作名もチェックボックスと並べて1行に収め、語の途中での改行を防ぐ。 */
+		width: 280px;
 	}
 	.vk-ai-permissions-table tbody + tbody > tr:first-child > * {
 		border-top: 1px solid #c3c4c7;
