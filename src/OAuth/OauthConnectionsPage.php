@@ -352,6 +352,26 @@ class OauthConnectionsPage {
 	}
 
 	/**
+	 * 窓口のアドレスの読み取り専用の欄と、コピーボタン・読み上げ領域を表示する.
+	 *
+	 * 同じ画面に複数置くため、欄の id は呼び出し側が重ならないように渡す.
+	 *
+	 * @param string $field_id 欄の id（コピーボタンの data-target と aria-describedby にも使う）.
+	 * @param string $address  窓口のアドレス.
+	 * @return void
+	 */
+	private static function vk_ai_connector_core_render_address_field( $field_id, $address ) {
+		?>
+		<div class="vk-ai-connector-core-copy-row">
+			<label for="<?php echo esc_attr( $field_id ); ?>" class="screen-reader-text"><?php esc_html_e( 'Address to give to the AI', 'vk-ai-connector-core' ); ?></label>
+			<input type="text" id="<?php echo esc_attr( $field_id ); ?>" class="regular-text code" readonly value="<?php echo esc_url( $address ); ?>">
+			<button type="button" class="button vk-ai-connector-core-copy" data-target="<?php echo esc_attr( $field_id ); ?>" aria-describedby="<?php echo esc_attr( $field_id ); ?>" data-copied="<?php esc_attr_e( 'Copied.', 'vk-ai-connector-core' ); ?>" data-failed="<?php esc_attr_e( 'Could not copy. Please select the address and copy it.', 'vk-ai-connector-core' ); ?>"><?php esc_html_e( 'Copy', 'vk-ai-connector-core' ); ?></button>
+			<span class="vk-ai-connector-core-copy-status" role="status" aria-live="polite"></span>
+		</div>
+		<?php
+	}
+
+	/**
 	 * 画面「設定 > VK AI Connector」を表示する.
 	 *
 	 * @return void
@@ -405,25 +425,20 @@ class OauthConnectionsPage {
 		<?php endif; ?>
 
 		<section class="vk-ai-connector-core-section">
-			<h3><?php esc_html_e( 'Claude Code, Codex and similar AI', 'vk-ai-connector-core' ); ?></h3>
-			<p class="vk-ai-connector-core-description"><?php esc_html_e( 'Paste this message into the AI. The AI connects itself, and you only choose "Allow" in your browser.', 'vk-ai-connector-core' ); ?></p>
-			<div class="vk-ai-connector-core-copy-row">
-				<label for="vk-ai-connector-core-message" class="screen-reader-text"><?php esc_html_e( 'Message to paste into the AI', 'vk-ai-connector-core' ); ?></label>
-				<textarea id="vk-ai-connector-core-message" class="large-text code" rows="4" readonly><?php echo esc_textarea( $message ); ?></textarea>
-				<button type="button" class="button vk-ai-connector-core-copy" data-target="vk-ai-connector-core-message" aria-describedby="vk-ai-connector-core-message" data-copied="<?php esc_attr_e( 'Copied.', 'vk-ai-connector-core' ); ?>" data-failed="<?php esc_attr_e( 'Could not copy. Please select the text and copy it.', 'vk-ai-connector-core' ); ?>"><?php esc_html_e( 'Copy', 'vk-ai-connector-core' ); ?></button>
-				<span class="vk-ai-connector-core-copy-status" role="status" aria-live="polite"></span>
-			</div>
+			<h3><?php esc_html_e( 'ChatGPT app', 'vk-ai-connector-core' ); ?></h3>
+			<p class="vk-ai-connector-core-description"><?php esc_html_e( 'In ChatGPT, add this address as a custom MCP server yourself.', 'vk-ai-connector-core' ); ?></p>
+			<?php self::vk_ai_connector_core_render_address_field( 'vk-ai-connector-core-address-chatgpt', $address ); ?>
+			<ul class="ul-disc vk-ai-connector-core-steps">
+				<li><?php esc_html_e( 'Open "Plugins" in the left menu, choose "Add > Add custom MCP server", and paste the address into the server URL.', 'vk-ai-connector-core' ); ?></li>
+				<li><?php esc_html_e( 'Leave the authentication as "OAuth", check "I understand and want to continue", and choose "Create as plugin".', 'vk-ai-connector-core' ); ?></li>
+				<li><?php esc_html_e( 'Choose "Connect" on the added plugin, log in and allow.', 'vk-ai-connector-core' ); ?></li>
+			</ul>
 		</section>
 
 		<section class="vk-ai-connector-core-section">
 			<h3><?php esc_html_e( 'Claude app', 'vk-ai-connector-core' ); ?></h3>
 			<p class="vk-ai-connector-core-description"><?php esc_html_e( 'In claude.ai or the desktop app, add this address as a connector yourself. The AI in a chat cannot add it.', 'vk-ai-connector-core' ); ?></p>
-			<div class="vk-ai-connector-core-copy-row">
-				<label for="vk-ai-connector-core-address" class="screen-reader-text"><?php esc_html_e( 'Address to give to the AI', 'vk-ai-connector-core' ); ?></label>
-				<input type="text" id="vk-ai-connector-core-address" class="regular-text code" readonly value="<?php echo esc_url( $address ); ?>">
-				<button type="button" class="button vk-ai-connector-core-copy" data-target="vk-ai-connector-core-address" aria-describedby="vk-ai-connector-core-address" data-copied="<?php esc_attr_e( 'Copied.', 'vk-ai-connector-core' ); ?>" data-failed="<?php esc_attr_e( 'Could not copy. Please select the address and copy it.', 'vk-ai-connector-core' ); ?>"><?php esc_html_e( 'Copy', 'vk-ai-connector-core' ); ?></button>
-				<span class="vk-ai-connector-core-copy-status" role="status" aria-live="polite"></span>
-			</div>
+			<?php self::vk_ai_connector_core_render_address_field( 'vk-ai-connector-core-address', $address ); ?>
 			<ul class="ul-disc vk-ai-connector-core-steps">
 				<li><?php esc_html_e( 'Personal account: Open "Plugins" in the left menu, choose "Add > Custom connector", and paste the address. Then choose "Connect" on the added connector, log in and allow.', 'vk-ai-connector-core' ); ?></li>
 				<li><?php esc_html_e( 'Team (organization) account: An administrator registers the address in "Organization settings > Connectors > Add connector > Add custom connector". The administrator connects from "Connect" in the "Tool permissions" tab of the added connector, and each member then chooses "Connect" on their own.', 'vk-ai-connector-core' ); ?></li>
@@ -441,13 +456,14 @@ class OauthConnectionsPage {
 		</section>
 
 		<section class="vk-ai-connector-core-section">
-			<h3><?php esc_html_e( 'ChatGPT app', 'vk-ai-connector-core' ); ?></h3>
-			<p class="vk-ai-connector-core-description"><?php esc_html_e( 'In ChatGPT, add the same address as a custom MCP server yourself.', 'vk-ai-connector-core' ); ?></p>
-			<ul class="ul-disc vk-ai-connector-core-steps">
-				<li><?php esc_html_e( 'Open "Plugins" in the left menu, choose "Add > Add custom MCP server", and paste the address into the server URL.', 'vk-ai-connector-core' ); ?></li>
-				<li><?php esc_html_e( 'Leave the authentication as "OAuth", check "I understand and want to continue", and choose "Create as plugin".', 'vk-ai-connector-core' ); ?></li>
-				<li><?php esc_html_e( 'Choose "Connect" on the added plugin, log in and allow.', 'vk-ai-connector-core' ); ?></li>
-			</ul>
+			<h3><?php esc_html_e( 'Claude Code, Codex and similar AI', 'vk-ai-connector-core' ); ?></h3>
+			<p class="vk-ai-connector-core-description"><?php esc_html_e( 'Paste this message into the AI. The AI connects itself, and you only choose "Allow" in your browser.', 'vk-ai-connector-core' ); ?></p>
+			<div class="vk-ai-connector-core-copy-row">
+				<label for="vk-ai-connector-core-message" class="screen-reader-text"><?php esc_html_e( 'Message to paste into the AI', 'vk-ai-connector-core' ); ?></label>
+				<textarea id="vk-ai-connector-core-message" class="large-text code" rows="4" readonly><?php echo esc_textarea( $message ); ?></textarea>
+				<button type="button" class="button vk-ai-connector-core-copy" data-target="vk-ai-connector-core-message" aria-describedby="vk-ai-connector-core-message" data-copied="<?php esc_attr_e( 'Copied.', 'vk-ai-connector-core' ); ?>" data-failed="<?php esc_attr_e( 'Could not copy. Please select the text and copy it.', 'vk-ai-connector-core' ); ?>"><?php esc_html_e( 'Copy', 'vk-ai-connector-core' ); ?></button>
+				<span class="vk-ai-connector-core-copy-status" role="status" aria-live="polite"></span>
+			</div>
 		</section>
 
 		<section class="vk-ai-connector-core-section vk-ai-connector-core-section-last">
