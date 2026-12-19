@@ -972,15 +972,53 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'readonly', $html, '読み取り専用' );
 		$this->assertStringContainsString( 'Test &amp; &quot;Site&quot; &lt;b&gt;', $html, '引用符と < を含むサイト名が、無害化されて入る' );
 		$this->assertStringNotContainsString( '<b>', $html, 'サイト名のタグが、そのまま出ない' );
-		// 管理者には、接続の診断のコピー欄（コピーボタン 1 つ）も出る。接続のコピーボタン 2 つに、診断の 1 つを足した数.
-		$this->assertSame( 3, substr_count( $html, 'aria-describedby=' ), 'コピーボタンごとに、コピー元を結ぶ' );
+		// 管理者には、接続の診断のコピー欄（コピーボタン 1 つ）も出る。接続のコピーボタン 3 つ（メッセージ・ChatGPT 用アドレス・Claude 用アドレス）に、診断の 1 つを足した数.
+		$this->assertSame( 4, substr_count( $html, 'aria-describedby=' ), 'コピーボタンごとに、コピー元を結ぶ' );
 		$this->assertStringContainsString( 'data-target="vk-ai-connector-core-message"', $html, 'メッセージのコピーボタン' );
-		$this->assertStringContainsString( 'data-target="vk-ai-connector-core-address"', $html, 'アドレスのコピーボタン' );
-		// 読み上げ領域は、コピーのボタンごとに 3 つと、診断のまとめの 1 つ.
-		$this->assertSame( 4, substr_count( $html, 'role="status"' ), '読み上げ領域がボタンごとにある' );
+		$this->assertStringContainsString( 'data-target="vk-ai-connector-core-address"', $html, 'Claude のアプリのアドレスのコピーボタン' );
+		$this->assertStringContainsString( 'data-target="vk-ai-connector-core-address-chatgpt"', $html, 'ChatGPT のアプリのアドレスのコピーボタン' );
+		$this->assertSame( 1, substr_count( $html, 'id="vk-ai-connector-core-address"' ), 'Claude のアプリのアドレス欄の id は 1 つ' );
+		$this->assertSame( 1, substr_count( $html, 'id="vk-ai-connector-core-address-chatgpt"' ), 'ChatGPT のアプリのアドレス欄の id は 1 つ' );
+		$this->assertSame( 2, substr_count( $html, 'value="' . esc_url( \VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_get_connect_address() ) . '"' ), 'アドレス欄の中身は 2 つとも同じアドレス' );
+		// 読み上げ領域は、コピーのボタンごとに 4 つ（診断のコピーボタンを含む）と、診断のまとめの 1 つ.
+		$this->assertSame( 5, substr_count( $html, 'role="status"' ), '読み上げ領域がボタンごとにある' );
 		// ChatGPT のアプリへの追加手順が出る.
 		$this->assertStringContainsString( 'ChatGPT app', $html, 'ChatGPT のアプリの見出し' );
 		$this->assertStringContainsString( 'Add custom MCP server', $html, 'ChatGPT のアプリの追加手順' );
+	}
+
+	/**
+	 * 「AI をつなぐ」の見出しが、ChatGPT のアプリ・Claude のアプリ・Claude Code など・接続後の順に出て、アドレス欄が 2 つのアプリの節にある.
+	 *
+	 * @return void
+	 */
+	public function test_render_connections_page_section_order_and_address_fields() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		ob_start();
+		\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_connections_page();
+		$html = ob_get_clean();
+
+		// 4 つの見出しの位置を取り、順に並ぶことを確かめる.
+		$headings  = array( 'ChatGPT app', 'Claude app', 'Claude Code, Codex and similar AI', 'After connecting' );
+		$positions = array();
+		foreach ( $headings as $heading ) {
+			$position = strpos( $html, '<h3>' . $heading . '</h3>' );
+			$this->assertNotFalse( $position, $heading . ' の見出しがある' );
+			$positions[] = $position;
+		}
+		$sorted = $positions;
+		sort( $sorted );
+		$this->assertSame( $sorted, $positions, '見出しが ChatGPT のアプリ・Claude のアプリ・Claude Code など・接続後の順' );
+
+		// 各アドレス欄が、それぞれのアプリの節の中（次の見出しより前）にある.
+		$chatgpt_field = strpos( $html, 'id="vk-ai-connector-core-address-chatgpt"' );
+		$claude_field  = strpos( $html, 'id="vk-ai-connector-core-address"' );
+		$this->assertGreaterThan( $positions[0], $chatgpt_field, 'ChatGPT のアドレス欄は ChatGPT の見出しより後' );
+		$this->assertLessThan( $positions[1], $chatgpt_field, 'ChatGPT のアドレス欄は Claude の見出しより前' );
+		$this->assertGreaterThan( $positions[1], $claude_field, 'Claude のアドレス欄は Claude の見出しより後' );
+		$this->assertLessThan( $positions[2], $claude_field, 'Claude のアドレス欄は Claude Code などの見出しより前' );
+		$this->assertStringContainsString( 'add this address as a custom MCP server', $html, 'ChatGPT の説明文が、この節のアドレス欄を指す' );
 	}
 	/**
 	 * 接続画面のアクセス能力はログイン利用者とフィルターに追従する。
