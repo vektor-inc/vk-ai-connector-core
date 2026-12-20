@@ -1019,6 +1019,31 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 		$this->assertGreaterThan( $positions[1], $claude_field, 'Claude のアドレス欄は Claude の見出しより後' );
 		$this->assertLessThan( $positions[2], $claude_field, 'Claude のアドレス欄は Claude Code などの見出しより前' );
 		$this->assertStringContainsString( 'add this address as a custom MCP server', $html, 'ChatGPT の説明文が、この節のアドレス欄を指す' );
+
+		// アプリごとに、アドレス欄・小見出し・手順のリストの順に並び、リストの種類が手順の性質に合う.
+		$test_cases = array(
+			array(
+				'test_condition_name' => 'ChatGPT は順番に進める手順 => 番号付きリスト',
+				'start'               => $chatgpt_field,
+				'end'                 => $positions[1],
+				'expected'            => '<ol class="ol-decimal vk-ai-connector-core-steps">',
+			),
+			array(
+				'test_condition_name' => 'Claude はアカウントの種類ごとの手順 => 番号なしリスト',
+				'start'               => $claude_field,
+				'end'                 => $positions[2],
+				'expected'            => '<ul class="ul-disc vk-ai-connector-core-steps">',
+			),
+		);
+		foreach ( $test_cases as $case ) {
+			$section = substr( $html, $case['start'], $case['end'] - $case['start'] );
+			$this->assertMatchesRegularExpression( '#>How to connect</h4>\s*' . preg_quote( $case['expected'], '#' ) . '#', $section, $case['test_condition_name'] );
+			$this->assertSame( 1, substr_count( $section, 'vk-ai-connector-core-steps"' ), $case['test_condition_name'] . '（手順のリストは 1 つ）' );
+		}
+
+		// 境界値: Claude Code などの節には手順の小見出しを出さない.
+		$this->assertStringNotContainsString( 'How to connect', substr( $html, $positions[2] ), 'Claude Code など以降の節には小見出しが無い' );
+		$this->assertStringNotContainsString( 'The AI in a chat', $html, '誤解を招く説明文を出さない' );
 	}
 	/**
 	 * 接続画面のアクセス能力はログイン利用者とフィルターに追従する。
