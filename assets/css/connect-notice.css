@@ -1,5 +1,10 @@
 /* ダッシュボードとプラグイン一覧に出る「AI に接続する」お知らせの見た目。色・枠・文字は WordPress 標準の notice-info のまま、足りない分だけを書く。 */
 
+/* 箱の内側の余白は、箱の中の最大の間隔（文とボタンの 16px）以上にする。標準の .notice（782px 以下の指定を含む）に詳細度で勝つ */
+.notice.vk-ai-connector-core-connect-notice {
+	padding: 8px 16px 18px 16px;
+}
+
 /* 製品名の行と文の間は詰め、文の次にボタンの行を置く */
 .notice p.vk-ai-connector-core-connect-notice-name {
 	margin-bottom: 0;
@@ -18,7 +23,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
-	margin: 12px 0 6px;
+	margin: 12px 0 0;
 }
 
 .wp-core-ui .vk-ai-connector-core-connect-notice-actions .button {
