@@ -1,6 +1,6 @@
 {
 	"name": "vk-ai-connector-core",
-	"version": "0.7.0",
+	"version": "0.7.1",
 	"private": true,
 	"description": "Connect AI tools such as Claude and Codex to your WordPress site.",
 	"license": "GPL-2.0-or-later",

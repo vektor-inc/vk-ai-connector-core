@@ -18,7 +18,7 @@ class Core {
 	 *
 	 * @var string
 	 */
-	public const VERSION = '0.7.0';
+	public const VERSION = '0.7.1';
 
 	/**
 	 * フックを登録したか。
