@@ -80,6 +80,10 @@ class Core {
 		add_filter( 'plugin_action_links_' . plugin_basename( self::root_path() . 'vk-ai-connect.php' ), array( OAuth\OauthConnectionsPage::class, 'vk_ai_connector_core_add_plugin_action_link' ) );
 		add_action( 'admin_post_vk_ai_connector_core_revoke_connection', array( OAuth\OauthConnectionsPage::class, 'vk_ai_connector_core_handle_revoke_connection' ) );
 		add_action( 'admin_post_vk_ai_connector_core_revoke_own_connections', array( OAuth\OauthConnectionsPage::class, 'vk_ai_connector_core_handle_revoke_own_connections' ) );
+		add_action( 'admin_notices', array( OAuth\ConnectNotice::class, 'render' ) );
+		add_action( 'admin_enqueue_scripts', array( OAuth\ConnectNotice::class, 'enqueue_assets' ) );
+		add_action( 'admin_post_vk_ai_connector_core_dismiss_connect_notice', array( OAuth\ConnectNotice::class, 'handle_dismiss' ) );
+		add_action( 'wp_delete_application_password', array( OAuth\ConnectNotice::class, 'mark_dismissed_on_disconnect' ), 10, 2 );
 		add_action( 'wp_abilities_api_categories_init', array( Mcp\AbilityCategory::class, 'vk_ai_connector_core_register_ability_category' ) );
 		add_action( 'wp_abilities_api_init', array( Mcp\SiteInfoAbility::class, 'vk_ai_connector_core_register_site_info_ability' ) );
 		add_action( 'wp_abilities_api_init', array( Content\PostTypes::class, 'vk_ai_connector_core_register_list_post_types_ability' ) );

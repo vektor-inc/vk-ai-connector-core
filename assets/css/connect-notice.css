@@ -1,0 +1,26 @@
+/* ダッシュボードとプラグイン一覧に出る「AI に接続する」お知らせの見た目。色・枠・文字は WordPress 標準の notice-info のまま、足りない分だけを書く。 */
+
+/* 製品名の行と文の間は詰め、文の次にボタンの行を置く */
+.notice p.vk-ai-connector-core-connect-notice-name {
+	margin-bottom: 0;
+}
+
+.notice p.vk-ai-connector-core-connect-notice-name + p {
+	margin-top: 2px;
+}
+
+/* 文節で折り返し、「接続し／てください」のような語の途中の改行を防ぐ */
+.vk-ai-connector-core-connect-notice-text {
+	word-break: auto-phrase;
+}
+
+.vk-ai-connector-core-connect-notice-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 12px 0 6px;
+}
+
+.wp-core-ui .vk-ai-connector-core-connect-notice-actions .button {
+	margin: 0;
+}
