@@ -56,6 +56,18 @@ Claude や Codex などの AI から WordPress サイトの記事を編集でき
 - **ログインして「許可」**: 既存のライブラリ `wp-media/mcp-oauth`（MCP Adapter 向けの OAuth 層、GPL-2.0+）を同梱して使う（組み込み済み。仕様は [docs/specification-oauth.md](docs/specification-oauth.md)）
 - **基本の道具**: Vektor Inc Post Updater の処理（下書きの作成・画像の登録・公開）を移して使う
 
+## 使用しているライブラリ
+
+このプラグインは、次の 5 つのライブラリを同梱して使っています。
+
+| ライブラリ | 何をするものか | 作者 | ライセンス |
+|---|---|---|---|
+| [wordpress/mcp-adapter](https://github.com/WordPress/mcp-adapter) | WordPress の Abilities API に登録された道具を、MCP の道具・リソース・プロンプトとして AI に公開する窓口 | WordPress AI Team | GPL-2.0-or-later |
+| [wp-media/mcp-oauth](https://github.com/wp-media/mcp-oauth) | MCP Adapter にログインして「許可」の手続き（OAuth）を足す層 | WP Media | GPL-2.0+ |
+| [automattic/jetpack-autoloader](https://github.com/Automattic/jetpack-autoloader) | 複数のプラグインが同じライブラリを同梱していても、最新版だけを読み込むオートローダー | Automattic | GPL-2.0-or-later |
+| [wordpress/php-mcp-schema](https://github.com/WordPress/php-mcp-schema) | MCP の仕様どおりのデータの型を PHP で扱うライブラリ（MCP Adapter が必要とする） | WordPress | GPL-2.0-or-later |
+| [wp-media/apply-filters-typed](https://github.com/wp-media/apply-filters-typed) | WordPress のフィルターの値を、型を保ったまま安全に受け取るライブラリ（mcp-oauth が必要とする） | WP Media | GPL-3.0-or-later |
+
 ## 関連
 
 - Claude Code からのつなぎ方: [docs/connect-claude-code.md](docs/connect-claude-code.md)
