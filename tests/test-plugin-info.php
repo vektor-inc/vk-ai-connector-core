@@ -22,8 +22,8 @@ class PluginInfoTest extends WP_UnitTestCase {
 		// テストの配列.
 		$test_cases = array(
 			array(
-				'test_condition_name' => '現在のバージョンの場合 => 0.7.1',
-				'expected'            => '0.7.1',
+				'test_condition_name' => '現在のバージョンの場合 => 0.8.0',
+				'expected'            => '0.8.0',
 			),
 			array(
 				'test_condition_name' => 'プラグインヘッダーのバージョンと比べる場合 => ヘッダーと同じ値',
