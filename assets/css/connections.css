@@ -40,8 +40,14 @@
 	margin-bottom: 0;
 }
 
+/* 手順の小見出し。上のアドレス欄より、下の手順に近づける */
+.vk-ai-connector-core-steps-heading {
+	margin: 16px 0 8px;
+}
+
 .vk-ai-connector-core-steps {
 	max-width: 720px;
+	margin-top: 0;
 }
 
 /* 最後の区切りは、次の節の見出し（h2）との間を、区切りの間より広く取る（親グループ間 > 同列グループ間） */

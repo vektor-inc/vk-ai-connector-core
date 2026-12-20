@@ -78,8 +78,11 @@ msgstr "コピーできませんでした。文章を選択して、手動でコ
 msgid "Claude app"
 msgstr "Claude のアプリ"
 
-msgid "In claude.ai or the desktop app, add this address as a connector yourself. The AI in a chat cannot add it."
-msgstr "claude.ai・デスクトップアプリで、このアドレスをご自身でコネクタとして追加してください。チャットの中の AI は追加できません。"
+msgid "In claude.ai or the desktop app, add this address as a connector yourself."
+msgstr "claude.ai・デスクトップアプリで、このアドレスをご自身でコネクタとして追加してください。"
+
+msgid "How to connect"
+msgstr "接続方法"
 
 msgid "After connecting"
 msgstr "つないだあと"
