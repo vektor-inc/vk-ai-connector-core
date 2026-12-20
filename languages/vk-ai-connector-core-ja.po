@@ -894,3 +894,15 @@ msgstr "既存のブロックマークアップを置き換えます。変更は
 
 msgid "Permanently deletes template customizations and revision history and restores the theme file content; this cannot be undone."
 msgstr "テンプレートのカスタマイズと編集履歴を完全に削除し、テーマのファイルの内容に戻します。この操作は元に戻せません。"
+
+msgid "You are not connected to AI yet."
+msgstr "まだ AI に接続されていません。"
+
+msgid "Connect to AI from the settings screen."
+msgstr "設定画面から AI と接続してください。"
+
+msgid "Connect to AI"
+msgstr "AI に接続する"
+
+msgid "Do not connect for now"
+msgstr "今は接続しない"
