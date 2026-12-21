@@ -425,7 +425,7 @@ class OauthConnectionsPage {
 		<?php endif; ?>
 
 		<section class="vk-ai-connector-core-section">
-			<h3><?php esc_html_e( 'ChatGPT app', 'vk-ai-connector-core' ); ?></h3>
+			<h3><?php esc_html_e( 'ChatGPT (web and app)', 'vk-ai-connector-core' ); ?></h3>
 			<p class="vk-ai-connector-core-description"><?php esc_html_e( 'In ChatGPT, add this address as a custom MCP server yourself.', 'vk-ai-connector-core' ); ?></p>
 			<?php self::vk_ai_connector_core_render_address_field( 'vk-ai-connector-core-address-chatgpt', $address ); ?>
 			<h4 class="vk-ai-connector-core-steps-heading"><?php esc_html_e( 'How to connect', 'vk-ai-connector-core' ); ?></h4>
@@ -437,7 +437,7 @@ class OauthConnectionsPage {
 		</section>
 
 		<section class="vk-ai-connector-core-section">
-			<h3><?php esc_html_e( 'Claude app', 'vk-ai-connector-core' ); ?></h3>
+			<h3><?php esc_html_e( 'Claude (web and app)', 'vk-ai-connector-core' ); ?></h3>
 			<p class="vk-ai-connector-core-description"><?php esc_html_e( 'In claude.ai or the desktop app, add this address as a connector yourself.', 'vk-ai-connector-core' ); ?></p>
 			<?php self::vk_ai_connector_core_render_address_field( 'vk-ai-connector-core-address', $address ); ?>
 			<h4 class="vk-ai-connector-core-steps-heading"><?php esc_html_e( 'How to connect', 'vk-ai-connector-core' ); ?></h4>

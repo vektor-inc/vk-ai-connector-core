@@ -21,7 +21,7 @@ MCP サーバー（AI がつなぐ入口。以下「窓口」）は、このプ�
 ### 手順
 
 1. 管理者が管理画面の「設定 > VK AI Connector」を開き、「Claude Code・Codex など」にある「AI に貼るメッセージ」の「コピー」を押す。プラグイン一覧の「VK AI Connect」の行の「VK AI Connector」からも開ける。管理者以外は、管理者から接続方法を受け取る
-2. Claude Code に、そのメッセージを貼って接続を頼む。手動で追加するときは、同じ画面の「Claude のアプリ」にある「AI に伝えるアドレス」をコピーし、次のコマンドに使う。
+2. Claude Code に、そのメッセージを貼って接続を頼む。手動で追加するときは、同じ画面の「Claude（ウェブ版・アプリ）」にある「AI に伝えるアドレス」をコピーし、次のコマンドに使う。
 
 ```bash
 claude mcp add --transport http vk-ai-connector-core <コピーしたアドレス>

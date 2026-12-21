@@ -983,12 +983,12 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 		// 読み上げ領域は、コピーのボタンごとに 4 つ（診断のコピーボタンを含む）と、診断のまとめの 1 つ.
 		$this->assertSame( 5, substr_count( $html, 'role="status"' ), '読み上げ領域がボタンごとにある' );
 		// ChatGPT のアプリへの追加手順が出る.
-		$this->assertStringContainsString( 'ChatGPT app', $html, 'ChatGPT のアプリの見出し' );
+		$this->assertStringContainsString( 'ChatGPT (web and app)', $html, 'ChatGPT（ウェブ版・アプリ）の見出し' );
 		$this->assertStringContainsString( 'Add custom MCP server', $html, 'ChatGPT のアプリの追加手順' );
 	}
 
 	/**
-	 * 「AI をつなぐ」の見出しが、ChatGPT のアプリ・Claude のアプリ・Claude Code など・接続後の順に出て、アドレス欄が 2 つのアプリの節にある.
+	 * 「AI をつなぐ」の見出しが、ChatGPT（ウェブ版・アプリ）・Claude（ウェブ版・アプリ）・Claude Code など・接続後の順に出て、アドレス欄が 2 つのアプリの節にある.
 	 *
 	 * @return void
 	 */
@@ -1000,7 +1000,7 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 		$html = ob_get_clean();
 
 		// 4 つの見出しの位置を取り、順に並ぶことを確かめる.
-		$headings  = array( 'ChatGPT app', 'Claude app', 'Claude Code, Codex and similar AI', 'After connecting' );
+		$headings  = array( 'ChatGPT (web and app)', 'Claude (web and app)', 'Claude Code, Codex and similar AI', 'After connecting' );
 		$positions = array();
 		foreach ( $headings as $heading ) {
 			$position = strpos( $html, '<h3>' . $heading . '</h3>' );
@@ -1009,7 +1009,7 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 		}
 		$sorted = $positions;
 		sort( $sorted );
-		$this->assertSame( $sorted, $positions, '見出しが ChatGPT のアプリ・Claude のアプリ・Claude Code など・接続後の順' );
+		$this->assertSame( $sorted, $positions, '見出しが ChatGPT（ウェブ版・アプリ）・Claude（ウェブ版・アプリ）・Claude Code など・接続後の順' );
 
 		// 各アドレス欄が、それぞれのアプリの節の中（次の見出しより前）にある.
 		$chatgpt_field = strpos( $html, 'id="vk-ai-connector-core-address-chatgpt"' );
