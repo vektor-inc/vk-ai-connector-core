@@ -100,7 +100,7 @@ class DiagnosticsSection {
 			<?php if ( \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsChecks::vk_ai_connector_core_is_behind_cloudflare( $_SERVER ) ) : ?>
 				<li><?php esc_html_e( 'Cloudflare is in front of this site. Please check that its security settings do not block access from the servers of AI companies.', 'vk-ai-connector-core' ); ?></li>
 			<?php endif; ?>
-			<li><?php esc_html_e( 'If the rental server\'s restriction on access from overseas is on, only the Claude app may fail to connect (Claude Code and Codex can connect).', 'vk-ai-connector-core' ); ?></li>
+			<li><?php esc_html_e( 'If the rental server\'s restriction on access from overseas is on, only Claude (web and app) may fail to connect (Claude Code and Codex can connect).', 'vk-ai-connector-core' ); ?></li>
 			<li>
 				<?php
 				printf(
@@ -110,7 +110,7 @@ class DiagnosticsSection {
 				);
 				?>
 			</li>
-			<li><?php esc_html_e( 'If a connector failed in the Claude app, delete it and add it again.', 'vk-ai-connector-core' ); ?></li>
+			<li><?php esc_html_e( 'If a connector failed in Claude (web and app), delete it and add it again.', 'vk-ai-connector-core' ); ?></li>
 			<li>
 				<?php
 				printf(

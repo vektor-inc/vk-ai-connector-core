@@ -75,8 +75,8 @@ msgstr "AI に貼るメッセージ"
 msgid "Could not copy. Please select the text and copy it."
 msgstr "コピーできませんでした。文章を選択して、手動でコピーしてください。"
 
-msgid "Claude app"
-msgstr "Claude のアプリ"
+msgid "Claude (web and app)"
+msgstr "Claude（ウェブ版・アプリ）"
 
 msgid "In claude.ai or the desktop app, add this address as a connector yourself."
 msgstr "claude.ai・デスクトップアプリで、このアドレスをご自身でコネクタとして追加してください。"
@@ -415,14 +415,14 @@ msgstr "すべての項目が OK でも、サイトの中からは確かめら�
 msgid "Cloudflare is in front of this site. Please check that its security settings do not block access from the servers of AI companies."
 msgstr "このサイトは Cloudflare を経由しています。Cloudflare のセキュリティの設定で、AI の会社のサーバーからのアクセスを止めていないか確認してください。"
 
-msgid "If the rental server's restriction on access from overseas is on, only the Claude app may fail to connect (Claude Code and Codex can connect)."
-msgstr "レンタルサーバーの「国外からのアクセス制限」が有効だと、Claude のアプリだけがつながらないことがあります（Claude Code や Codex はつながります）。"
+msgid "If the rental server's restriction on access from overseas is on, only Claude (web and app) may fail to connect (Claude Code and Codex can connect)."
+msgstr "レンタルサーバーの「国外からのアクセス制限」が有効だと、Claude（ウェブ版・アプリ）だけがつながらないことがあります（Claude Code や Codex はつながります）。"
 
 msgid "The settings of a security plugin may be stopping the connection. Please check the plugins on the %s screen."
 msgstr "セキュリティ系のプラグインの設定で、接続を止めていることがあります。%sの画面で、プラグインを確認してください。"
 
-msgid "If a connector failed in the Claude app, delete it and add it again."
-msgstr "Claude のアプリでつなげなかったコネクタは、削除してから追加し直してください。"
+msgid "If a connector failed in Claude (web and app), delete it and add it again."
+msgstr "Claude（ウェブ版・アプリ）でつなげなかったコネクタは、削除してから追加し直してください。"
 
 msgid "To have Claude register a large image, add this site's domain (%s) to \"Settings > Capabilities > Allowed websites\" in Claude."
 msgstr "Claude に大きめの画像を登録させるときは、Claude の「設定 > 機能 > 許可ウェブサイト」に、このサイトのドメイン（%s）を追加してください。"
@@ -616,8 +616,8 @@ msgstr "このサイトの設定により、次のことは任されていませ
 msgid ", "
 msgstr "、"
 
-msgid "ChatGPT app"
-msgstr "ChatGPT のアプリ"
+msgid "ChatGPT (web and app)"
+msgstr "ChatGPT（ウェブ版・アプリ）"
 
 msgid "In ChatGPT, add this address as a custom MCP server yourself."
 msgstr "ChatGPT では、このアドレスを、カスタム MCP サーバーとして自分で追加します。"

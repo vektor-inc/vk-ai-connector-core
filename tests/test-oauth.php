@@ -436,6 +436,17 @@ class OauthTest extends WP_UnitTestCase {
 			}
 		);
 		$this->assertTrue( \VektorInc\AiConnectorCore\OAuth\OauthConsentText::vk_ai_connector_core_load_textdomain(), '日本語の翻訳ファイルが読み込める' );
+
+		// 接続画面と診断の文言を、生成済みの翻訳ファイルから引ける.
+		$translations = array(
+			'ChatGPT (web and app)' => 'ChatGPT（ウェブ版・アプリ）',
+			'Claude (web and app)'  => 'Claude（ウェブ版・アプリ）',
+			'If the rental server\'s restriction on access from overseas is on, only Claude (web and app) may fail to connect (Claude Code and Codex can connect).' => 'レンタルサーバーの「国外からのアクセス制限」が有効だと、Claude（ウェブ版・アプリ）だけがつながらないことがあります（Claude Code や Codex はつながります）。',
+			'If a connector failed in Claude (web and app), delete it and add it again.' => 'Claude（ウェブ版・アプリ）でつなげなかったコネクタは、削除してから追加し直してください。',
+		);
+		foreach ( $translations as $source => $expected ) {
+			$this->assertSame( $expected, __( $source, 'vk-ai-connector-core' ) ); // phpcs:ignore WordPress.WP.I18n.NonSingularStringLiteralText -- テストで原文を変数で渡すため.
+		}
 	}
 
 	/**
