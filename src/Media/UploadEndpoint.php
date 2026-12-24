@@ -122,10 +122,11 @@ class UploadEndpoint {
 			$binary,
 			$record['filename'],
 			array(
-				'max_bytes' => \VektorInc\AiConnectorCore\Media\ImageUpload::vk_ai_connector_core_get_max_image_bytes( 'direct' ),
-				'alt_text'  => $record['alt_text'],
-				'title'     => $record['title'],
-				'post_id'   => (int) $record['post_id'],
+				'max_bytes'    => \VektorInc\AiConnectorCore\Media\ImageUpload::vk_ai_connector_core_get_max_image_bytes( 'direct' ),
+				'ai_generated' => isset( $record['ai_generated'] ) && true === $record['ai_generated'],
+				'alt_text'     => $record['alt_text'],
+				'title'        => $record['title'],
+				'post_id'      => (int) $record['post_id'],
 			)
 		);
 	}

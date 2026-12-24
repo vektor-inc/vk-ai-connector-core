@@ -229,6 +229,9 @@ class ImageUpload {
 			update_post_meta( $attachment_id, '_wp_attachment_image_alt', wp_slash( $alt_text ) );
 		}
 
+		if ( isset( $options['ai_generated'] ) && true === $options['ai_generated'] ) {
+			update_post_meta( $attachment_id, AiGenerated::META_KEY, '1' );
+		}
 		return self::vk_ai_connector_core_format_attachment( $attachment_id );
 	}
 
@@ -292,14 +295,15 @@ class ImageUpload {
 		$metadata = wp_get_attachment_metadata( $attachment_id );
 		$edit_url = get_edit_post_link( $attachment_id, 'raw' );
 		return array(
-			'id'        => (int) $attachment_id,
-			'url'       => (string) wp_get_attachment_url( $attachment_id ),
-			'alt_text'  => (string) get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ),
-			'mime_type' => (string) get_post_mime_type( $attachment_id ),
-			'file_size' => ( $file && file_exists( $file ) ) ? (int) filesize( $file ) : 0,
-			'width'     => isset( $metadata['width'] ) ? (int) $metadata['width'] : 0,
-			'height'    => isset( $metadata['height'] ) ? (int) $metadata['height'] : 0,
-			'edit_url'  => $edit_url ? $edit_url : '',
+			'ai_generated' => AiGenerated::is_marked( $attachment_id ),
+			'id'           => (int) $attachment_id,
+			'url'          => (string) wp_get_attachment_url( $attachment_id ),
+			'alt_text'     => (string) get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ),
+			'mime_type'    => (string) get_post_mime_type( $attachment_id ),
+			'file_size'    => ( $file && file_exists( $file ) ) ? (int) filesize( $file ) : 0,
+			'width'        => isset( $metadata['width'] ) ? (int) $metadata['width'] : 0,
+			'height'       => isset( $metadata['height'] ) ? (int) $metadata['height'] : 0,
+			'edit_url'     => $edit_url ? $edit_url : '',
 		);
 	}
 
@@ -336,27 +340,31 @@ class ImageUpload {
 					'additionalProperties' => false,
 					'required'             => array( 'data', 'filename' ),
 					'properties'           => array(
-						'data'     => array(
+						'data'         => array(
 							'type'        => 'string',
 							'description' => 'Standard base64 of the raw image file (no "data:" prefix).',
 						),
-						'filename' => array(
+						'ai_generated' => array(
+							'type'        => 'boolean',
+							'description' => 'Set true only when you generated the image yourself. Omit for user-provided images or images of unknown origin.',
+						),
+						'filename'     => array(
 							'type'        => 'string',
 							'minLength'   => 1,
 							'maxLength'   => 200,
 							'description' => 'File name with an extension that matches the content, for example logo.png.',
 						),
-						'alt_text' => array(
+						'alt_text'     => array(
 							'type'        => 'string',
 							'maxLength'   => 1000,
 							'description' => 'Alternative text describing the image, for accessibility. Strongly recommended.',
 						),
-						'title'    => array(
+						'title'        => array(
 							'type'        => 'string',
 							'maxLength'   => 200,
 							'description' => 'Media library title. Defaults to the file name.',
 						),
-						'post_id'  => array(
+						'post_id'      => array(
 							'type'        => 'integer',
 							'minimum'     => 1,
 							'description' => 'Optional ID of a post to attach the image to (the user must be allowed to edit it).',
@@ -387,14 +395,15 @@ class ImageUpload {
 		return array(
 			'type'       => 'object',
 			'properties' => array(
-				'id'        => array( 'type' => 'integer' ),
-				'url'       => array( 'type' => 'string' ),
-				'alt_text'  => array( 'type' => 'string' ),
-				'mime_type' => array( 'type' => 'string' ),
-				'file_size' => array( 'type' => 'integer' ),
-				'width'     => array( 'type' => 'integer' ),
-				'height'    => array( 'type' => 'integer' ),
-				'edit_url'  => array( 'type' => 'string' ),
+				'ai_generated' => array( 'type' => 'boolean' ),
+				'id'           => array( 'type' => 'integer' ),
+				'url'          => array( 'type' => 'string' ),
+				'alt_text'     => array( 'type' => 'string' ),
+				'mime_type'    => array( 'type' => 'string' ),
+				'file_size'    => array( 'type' => 'integer' ),
+				'width'        => array( 'type' => 'integer' ),
+				'height'       => array( 'type' => 'integer' ),
+				'edit_url'     => array( 'type' => 'string' ),
 			),
 		);
 	}
@@ -427,10 +436,11 @@ class ImageUpload {
 			$binary,
 			$input['filename'],
 			array(
-				'max_bytes' => $max_bytes,
-				'alt_text'  => isset( $input['alt_text'] ) ? $input['alt_text'] : '',
-				'title'     => isset( $input['title'] ) ? $input['title'] : '',
-				'post_id'   => isset( $input['post_id'] ) ? (int) $input['post_id'] : 0,
+				'ai_generated' => isset( $input['ai_generated'] ) && true === $input['ai_generated'],
+				'max_bytes'    => $max_bytes,
+				'alt_text'     => isset( $input['alt_text'] ) ? $input['alt_text'] : '',
+				'title'        => isset( $input['title'] ) ? $input['title'] : '',
+				'post_id'      => isset( $input['post_id'] ) ? (int) $input['post_id'] : 0,
 			)
 		);
 	}

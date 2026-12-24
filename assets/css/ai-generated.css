@@ -1,0 +1,17 @@
+.vk-ai-source-list {
+	color: #1d2327;
+	font-size: 12px;
+	line-height: 16px;
+}
+.vk-ai-source-badge {
+	position: absolute;
+	top: 6px;
+	left: 6px;
+	padding: 3px 6px;
+	border-radius: 2px;
+	background: #1d2327;
+	color: #fff;
+	font-size: 12px;
+	line-height: 16px;
+	pointer-events: none;
+}

@@ -70,13 +70,14 @@ class UploadToken {
 		$token = bin2hex( random_bytes( 24 ) );
 
 		$record = array(
-			'user_id'    => (int) $user_id,
-			'hash'       => hash( 'sha256', $token ),
-			'expires_at' => time() + self::vk_ai_connector_core_get_upload_token_ttl(),
-			'filename'   => (string) $context['filename'],
-			'alt_text'   => isset( $context['alt_text'] ) ? (string) $context['alt_text'] : '',
-			'title'      => isset( $context['title'] ) ? (string) $context['title'] : '',
-			'post_id'    => isset( $context['post_id'] ) ? (int) $context['post_id'] : 0,
+			'ai_generated' => isset( $context['ai_generated'] ) && true === $context['ai_generated'],
+			'user_id'      => (int) $user_id,
+			'hash'         => hash( 'sha256', $token ),
+			'expires_at'   => time() + self::vk_ai_connector_core_get_upload_token_ttl(),
+			'filename'     => (string) $context['filename'],
+			'alt_text'     => isset( $context['alt_text'] ) ? (string) $context['alt_text'] : '',
+			'title'        => isset( $context['title'] ) ? (string) $context['title'] : '',
+			'post_id'      => isset( $context['post_id'] ) ? (int) $context['post_id'] : 0,
 		);
 		set_transient( self::vk_ai_connector_core_get_upload_token_key( $token ), $record, self::vk_ai_connector_core_get_upload_token_ttl() );
 		return $token;
@@ -159,23 +160,27 @@ class UploadToken {
 					'additionalProperties' => false,
 					'required'             => array( 'filename' ),
 					'properties'           => array(
-						'filename' => array(
+						'ai_generated' => array(
+							'type'        => 'boolean',
+							'description' => 'Set true only when you generated the image yourself. Omit for user-provided images or images of unknown origin.',
+						),
+						'filename'     => array(
 							'type'        => 'string',
 							'minLength'   => 1,
 							'maxLength'   => 200,
 							'description' => 'File name of the image you will send, with an extension that matches the content, for example photo.jpg.',
 						),
-						'alt_text' => array(
+						'alt_text'     => array(
 							'type'        => 'string',
 							'maxLength'   => 1000,
 							'description' => 'Alternative text describing the image, for accessibility. Strongly recommended.',
 						),
-						'title'    => array(
+						'title'        => array(
 							'type'        => 'string',
 							'maxLength'   => 200,
 							'description' => 'Media library title. Defaults to the file name.',
 						),
-						'post_id'  => array(
+						'post_id'      => array(
 							'type'        => 'integer',
 							'minimum'     => 1,
 							'description' => 'Optional ID of a post to attach the image to (the user must be allowed to edit it).',
@@ -235,10 +240,11 @@ class UploadToken {
 		$token = self::vk_ai_connector_core_create_upload_token(
 			get_current_user_id(),
 			array(
-				'filename' => $name,
-				'alt_text' => isset( $input['alt_text'] ) ? $input['alt_text'] : '',
-				'title'    => isset( $input['title'] ) ? $input['title'] : '',
-				'post_id'  => isset( $input['post_id'] ) ? (int) $input['post_id'] : 0,
+				'ai_generated' => isset( $input['ai_generated'] ) && true === $input['ai_generated'],
+				'filename'     => $name,
+				'alt_text'     => isset( $input['alt_text'] ) ? $input['alt_text'] : '',
+				'title'        => isset( $input['title'] ) ? $input['title'] : '',
+				'post_id'      => isset( $input['post_id'] ) ? (int) $input['post_id'] : 0,
 			)
 		);
 		$url   = self::vk_ai_connector_core_get_upload_url( $token );
@@ -248,7 +254,7 @@ class UploadToken {
 			'expires_in'    => self::vk_ai_connector_core_get_upload_token_ttl(),
 			'max_bytes'     => \VektorInc\AiConnectorCore\Media\ImageUpload::vk_ai_connector_core_get_max_image_bytes( 'direct' ),
 			'curl_command'  => sprintf( "curl -sS -X POST -H 'Content-Type: application/octet-stream' --data-binary @/path/to/%s %s", $name, escapeshellarg( $url ) ),
-			'result_fields' => 'The response is JSON with id (attachment ID), url, alt_text, mime_type, width and height. On failure it is JSON with code and message.',
+			'result_fields' => 'The response is JSON with id (attachment ID), url, alt_text, ai_generated (boolean), mime_type, width and height. On failure it is JSON with code and message.',
 		);
 	}
 }
