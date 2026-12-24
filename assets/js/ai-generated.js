@@ -7,10 +7,24 @@
 	wp.media.view.Attachment.Library = Tile.extend({
 		getAriaLabel: function () {
 			var label = Tile.prototype.getAriaLabel.apply(this, arguments);
-			return this.controller instanceof wp.media.view.MediaFrame.Manage && this.model.get('vkAiGenerated') ? label + ' ' + text.label : label;
+			// 本体が画面にも使う名前を、読み上げ用の印を足す前に保存する。
+			if (this.controller instanceof wp.media.view.MediaFrame.Manage && this.model.get('vkAiGenerated')) {
+				if (this.$el) {
+					this.$el.attr('data-vk-ai-source-name', label);
+				}
+				return label + ' ' + text.label;
+			}
+			if (this.$el) {
+				this.$el.removeAttr('data-vk-ai-source-name');
+			}
+			return label;
 		},
 		render: function () {
 			Tile.prototype.render.apply(this, arguments);
+			// 初回の名前取得は要素作成前にも呼ばれるため、描画後に属性を同期する。
+			if (Tile.prototype.getAriaLabel) {
+				this.getAriaLabel();
+			}
 			if (this.controller instanceof wp.media.view.MediaFrame.Manage && this.model.get('vkAiGenerated')) {
 				// 7.2 未満では本体が読み上げ名を更新しないため、毎回タイトルから作る。
 				if (!Tile.prototype.getAriaLabel) {

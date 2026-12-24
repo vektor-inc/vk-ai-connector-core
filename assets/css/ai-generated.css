@@ -15,3 +15,10 @@
 	line-height: 16px;
 	pointer-events: none;
 }
+
+/* グリッドのタイトル
+   ========================================================================== */
+/* 7.2 の名前取得時だけ付く属性で旧版の疑似要素生成を防ぎ、本体より詳細度を高める。 */
+.wp-core-ui .attachments .attachment[data-vk-ai-source-name]:where(:not(:has(.filename)))::after {
+	content: attr(data-vk-ai-source-name);
+}
