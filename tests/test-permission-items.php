@@ -364,7 +364,7 @@ class PermissionItemsTest extends WP_UnitTestCase {
 		$this->assertSame( 'All', AiPermissions::summary( $user_id ) );
 		$this->assertStringNotContainsString( 'profile:', OauthConsentText::vk_ai_connector_core_get_consent_text() );
 		AiPermissions::save( $user_id, 'select', array( 'permission-fixture/edit', 'missing/edit' ) );
-		$this->assertSame( 'Some (1 of 20)', AiPermissions::summary( $user_id ) );
+		$this->assertSame( 'Some (1 of 21)', AiPermissions::summary( $user_id ) );
 		$this->assertStringContainsString( 'This site does not allow', OauthConsentText::vk_ai_connector_core_get_consent_text() );
 	}
 
