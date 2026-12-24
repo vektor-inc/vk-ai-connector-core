@@ -42,7 +42,7 @@ class AiGeneratedAdmin {
 		wp_enqueue_style( 'vk-ai-image-source', Core::asset_url( 'assets/css/ai-generated.css' ), array(), Core::VERSION );
 		wp_enqueue_script( 'vk-ai-image-source-position', Core::asset_url( 'assets/js/ai-generated-position.js' ), array( 'jquery' ), Core::VERSION, true );
 		if ( 'upload.php' === $hook ) {
-			wp_enqueue_script( 'vk-ai-image-source', Core::asset_url( 'assets/js/ai-generated.js' ), array( 'media-views', 'media-grid' ), Core::VERSION, true );
+			wp_enqueue_script( 'vk-ai-image-source', Core::asset_url( 'assets/js/ai-generated.js' ), array( 'media-views', 'media-grid', 'wp-i18n' ), Core::VERSION, true );
 			wp_localize_script(
 				'vk-ai-image-source',
 				'vkAiImageSource',

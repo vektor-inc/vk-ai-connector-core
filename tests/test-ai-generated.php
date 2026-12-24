@@ -17,6 +17,17 @@ class AiGeneratedTest extends WP_UnitTestCase {
 	use VK_AI_Connector_Core_Ability_Test_Helpers;
 
 	/**
+	 * 翻訳 API を明示した依存関係で読み込む。
+	 *
+	 * @return void
+	 */
+	public function test_enqueue() {
+		set_current_screen( 'upload' );
+		AiGeneratedAdmin::enqueue( 'upload.php' );
+		$this->assertContains( 'wp-i18n', wp_scripts()->registered['vk-ai-image-source']->deps );
+	}
+
+	/**
 	 * 両経路で指定した場合だけ保存する。
 	 *
 	 * @return void

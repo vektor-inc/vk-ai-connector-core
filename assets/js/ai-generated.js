@@ -12,6 +12,10 @@
 		render: function () {
 			Tile.prototype.render.apply(this, arguments);
 			if (this.controller instanceof wp.media.view.MediaFrame.Manage && this.model.get('vkAiGenerated')) {
+				// 7.2 未満では本体が読み上げ名を更新しないため、毎回タイトルから作る。
+				if (!Tile.prototype.getAriaLabel) {
+					this.$el.attr('aria-label', (this.model.get('title') || wp.i18n.__('(no title)')) + ' ' + text.label);
+				}
 				this.$('.attachment-preview').append($('<span class="vk-ai-source-badge" aria-hidden="true">').text(text.label));
 			}
 			return this;
@@ -31,7 +35,7 @@
 		id: 'vk-ai-source-grid',
 		createFilters: function () {
 			this.filters = {
-				all: {text: text.all, props: {vk_ai_source: ''}, priority: 10},
+				all: {text: text.all, props: {vk_ai_source: null}, priority: 10},
 				ai: {text: text.label, props: {vk_ai_source: 'ai'}, priority: 20}
 			};
 		},
