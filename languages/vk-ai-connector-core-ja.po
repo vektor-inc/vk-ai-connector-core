@@ -906,3 +906,39 @@ msgstr "AI に接続する"
 
 msgid "Do not connect for now"
 msgstr "今は接続しない"
+
+msgid "Search site images"
+msgstr "サイト内の画像を探す"
+
+msgid "Provide query (up to 100 characters), post_id or a same-site post_url, and valid search options."
+msgstr "query（100文字以内）、post_id、同じサイトの post_url のいずれかと、有効な検索条件を指定してください。"
+
+msgid "Images cannot be searched from the specified page; choose another public page or omit the page and search by words."
+msgstr "指定されたページからは画像を検索できません。別の公開ページを指定するか、ページの指定を外して言葉で検索してください。"
+
+msgid "The cursor is invalid or expired; restart this image search."
+msgstr "続きの値が無効か、有効期限が切れているため、画像検索をやり直してください。"
+
+msgid "Use search-media to find existing site images before uploading new ones."
+msgstr "新しい画像を登録する前に、search-media でサイト内の既存画像を探してください。"
+
+msgid "Read-only search of existing site images by words or a same-site page."
+msgstr "言葉や同じサイトのページから既存画像を探す、読み取り専用の検索です。"
+
+msgid "Returns image IDs, titles, alt text, filenames, dimensions, aspect ratios, MIME types, thumbnail URLs, candidate reasons, matched fields and parent posts."
+msgstr "画像の ID、タイトル、代替テキスト、ファイル名、寸法、縦横比、MIME タイプ、サムネイル URL、候補の理由、一致した欄、添付先の投稿を返します。"
+
+msgid "Use returned IDs as featured_media or in post content."
+msgstr "返された ID は featured_media や記事の本文で使用できます。"
+
+msgid "Does not return image binary data."
+msgstr "画像そのもののデータは返しません。"
+
+msgid "Page images come first; query matches are added, not intersected."
+msgstr "ページ内の画像を先に返し、検索語に一致した画像を追加します。"
+
+msgid "All whitespace-separated words must match across the searchable fields."
+msgstr "空白で区切ったすべての語が、いずれかの検索欄に一致する必要があります。"
+
+msgid "To continue, pass the returned next_cursor as cursor and keep the same search conditions."
+msgstr "続きを取るときは、返された next_cursor を cursor に渡し、検索条件は前回と同じにしてください。"

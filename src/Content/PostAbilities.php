@@ -115,6 +115,7 @@ class PostAbilities {
 					array(
 						__( 'Creates a new post as a draft and returns its ID, edit URL and preview URL.', 'vk-ai-connector-core' ),
 						__( 'It always creates a draft and never publishes: there is no status input, and a person must publish it in the editor.', 'vk-ai-connector-core' ),
+						__( 'Use search-media to find existing site images before uploading new ones.', 'vk-ai-connector-core' ),
 						__( 'Use create-term for missing terms and upload-media or request-media-upload for images.', 'vk-ai-connector-core' ),
 						__( 'Call list-post-types first for valid post types and term IDs, and upload-media or request-media-upload first if you need a featured image.', 'vk-ai-connector-core' ),
 						__( 'The connected user must be allowed to create posts of that type.', 'vk-ai-connector-core' ),
@@ -163,6 +164,7 @@ class PostAbilities {
 						__( 'The post status does not change: a draft stays a draft and a published post stays published, and its new content is live immediately.', 'vk-ai-connector-core' ),
 						__( 'There is no status input and this tool never publishes or unpublishes.', 'vk-ai-connector-core' ),
 						__( 'On post types with revisions enabled, a person can restore the earlier title, content and excerpt from the revision history; the slug, terms and featured image are not restored.', 'vk-ai-connector-core' ),
+						__( 'Use search-media to find existing site images before uploading new ones.', 'vk-ai-connector-core' ),
 						__( 'Use create-term for missing terms and upload-media or request-media-upload for images. Call get-post first to read the current content.', 'vk-ai-connector-core' ),
 					)
 				),

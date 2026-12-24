@@ -178,6 +178,11 @@ class AiPermissions {
 				'label' => __( 'Upload images', 'vk-ai-connector-core' ),
 				'note'  => '',
 			),
+			'search_media'         => array(
+				'group' => 'Images',
+				'label' => __( 'Search site images', 'vk-ai-connector-core' ),
+				'note'  => '',
+			),
 			'list_templates'       => array(
 				'group' => 'SiteEditor',
 				'label' => __( 'List templates', 'vk-ai-connector-core' ),
@@ -365,6 +370,7 @@ class AiPermissions {
 			'publish-post'         => 'publish',
 			'trash-post'           => 'trash',
 			'upload-media'         => 'image',
+			'search-media'         => 'search_media',
 			'request-media-upload' => 'image',
 			'request-images'       => 'image',
 		);

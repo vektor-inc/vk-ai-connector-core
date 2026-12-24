@@ -21,6 +21,13 @@ class AbilitiesRegistrationTest extends WP_UnitTestCase {
 		// テストの配列.
 		$test_cases = array(
 			array(
+				'test_condition_name' => 'search-media => 読み取り専用',
+				'name'                => 'vk-ai-connector-core/search-media',
+				'readonly'            => true,
+				'destructive'         => false,
+				'idempotent'          => true,
+			),
+			array(
 				'test_condition_name' => 'list-post-types => 読み取り専用',
 				'name'                => 'vk-ai-connector-core/list-post-types',
 				'readonly'            => true,
