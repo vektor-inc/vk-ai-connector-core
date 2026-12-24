@@ -71,7 +71,10 @@ class MediaSearch {
 					'properties' => array(
 						'images'      => array(
 							'type'  => 'array',
-							'items' => array( 'type' => 'object' ),
+							'items' => array(
+								'type'       => 'object',
+								'properties' => array( 'ai_generated' => array( 'type' => 'boolean' ) ),
+							),
 						),
 						'next_cursor' => array( 'type' => 'string' ),
 					),
@@ -511,6 +514,7 @@ class MediaSearch {
 		$parent    = $image->post_parent ? get_post( $image->post_parent ) : null;
 		$thumbnail = wp_get_attachment_image_src( $image->ID, 'thumbnail' );
 		return array(
+			'ai_generated'   => AiGenerated::is_marked( $image->ID ),
 			'id'             => $image->ID,
 			'title'          => $image->post_title,
 			'alt_text'       => get_post_meta( $image->ID, '_wp_attachment_image_alt', true ),

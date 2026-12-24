@@ -53,6 +53,7 @@ class Core {
 			return;
 		}
 		self::$initialized = true;
+		Media\AiGeneratedAdmin::init();
 
 		add_action( 'plugins_loaded', array( Mcp\McpAdapter::class, 'vk_ai_connector_core_load_mcp_adapter' ) );
 		add_action( 'plugins_loaded', array( OAuth\OauthBootstrap::class, 'vk_ai_connector_core_boot_oauth' ), 11 );
