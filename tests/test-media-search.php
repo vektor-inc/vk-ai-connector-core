@@ -170,6 +170,155 @@ class MediaSearchTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * 投稿タイプと状態の公開判定を両経路で確認する（#67）。
+	 *
+	 * @return void
+	 */
+	public function test_viewable_post_types_and_statuses() {
+		$this->login_as( 'administrator' );
+		register_post_type( 'media_hidden', array( 'public' => false ) );
+		register_post_type( 'media_public', array( 'public' => true ) );
+		register_post_status( 'media_live', array( 'public' => true ) );
+		try {
+			$cases = array(
+				array( '非公開の投稿タイプ', 'media_hidden', 'publish', false ),
+				array( '公開の投稿タイプ', 'media_public', 'publish', true ),
+				array( '独自の公開状態', 'media_public', 'media_live', true ),
+			);
+			foreach ( $cases as $case ) {
+				$parent = self::factory()->post->create(
+					array(
+						'post_type'   => $case[1],
+						'post_status' => $case[2],
+					)
+				);
+				$id     = $this->image( array( 'post_parent' => $parent ) );
+				wp_update_post(
+					array(
+						'ID'           => $parent,
+						'post_content' => '<img class="wp-image-' . $id . '">',
+					)
+				);
+				$word = $this->search( array( 'query' => '画像' ) );
+				$this->assertSame( $case[3], in_array( $id, array_column( $word['images'], 'id' ), true ), $case[0] );
+				$page = $this->search( array( 'post_id' => $parent ) );
+				if ( $case[3] ) {
+					$this->assertSame( array( $id ), array_column( $page['images'], 'id' ), $case[0] );
+				} else {
+					$missing = $this->search( array( 'post_id' => 99999999 ) );
+					$this->assertWPError( $page );
+					$this->assertSame( $missing->get_error_code(), $page->get_error_code() );
+					$this->assertSame( $missing->get_error_message(), $page->get_error_message() );
+				}
+			}
+		} finally {
+			unregister_post_type( 'media_hidden' );
+			unregister_post_type( 'media_public' );
+			global $wp_post_statuses;
+			unset( $wp_post_statuses['media_live'] );
+		}
+	}
+
+	/**
+	 * 原寸・縮小版・scaled と URL 解決の対象を確認する（#67）。
+	 *
+	 * @return void
+	 */
+	public function test_upload_url_resolution() {
+		$this->login_as( 'administrator' );
+		$plain  = $this->image( array(), '2026/12/plain.jpg' );
+		$scaled = $this->image( array(), '2026/12/large-scaled.jpg' );
+		$base   = wp_get_upload_dir()['baseurl'];
+		$cases  = array(
+			array( '原寸', $base . '/2026/12/plain.jpg', array( $plain ), 1 ),
+			array( '通常の縮小版', $base . '/2026/12/plain-300x200.jpg', array( $plain ), 2 ),
+			array( '大きな画像の縮小版', $base . '/2026/12/large-300x200.jpg', array( $scaled ), 3 ),
+			array( '大きな画像の原寸', $base . '/2026/12/large.jpg', array( $scaled ), 2 ),
+			array( 'HTTPS の違い', set_url_scheme( $base, 'https' ) . '/2026/12/plain.jpg', array( $plain ), 1 ),
+			array( '外部 URL', 'https://external.example/plain.jpg', array(), 0 ),
+			array( 'パスの境界', $base . '-other/plain.jpg', array(), 0 ),
+		);
+		$post   = self::factory()->post->create( array( 'post_status' => 'publish' ) );
+		foreach ( $cases as $case ) {
+			$content = '';
+			for ( $i = 0; $i < 55; ++$i ) {
+				$content .= '<img src="https://external.example/' . $i . '.jpg">';
+			}
+			$content .= '<img src="' . $case[1] . '"><img src="' . $case[1] . '">';
+			wp_update_post(
+				array(
+					'ID'           => $post,
+					'post_content' => $content,
+				)
+			);
+			$calls   = 0;
+			$counter = static function ( $value ) use ( &$calls ) {
+				++$calls;
+				return $value;
+			};
+			add_filter( 'attachment_url_to_postid', $counter );
+			try {
+				$result = $this->search( array( 'post_id' => $post ) );
+			} finally {
+				remove_filter( 'attachment_url_to_postid', $counter );
+			}
+			$this->assertSame( $case[2], array_column( $result['images'], 'id' ), $case[0] );
+			$this->assertSame( $case[3], $calls, $case[0] );
+		}
+	}
+
+	/**
+	 * SQL の事前絞り込みと画像・添付先の一括取得を確認する（#67）。
+	 *
+	 * @return void
+	 */
+	public function test_candidate_prefilter_and_batch_queries() {
+		$this->login_as( 'administrator' );
+		$good = array();
+		for ( $i = 0; $i < 105; ++$i ) {
+			$parent = self::factory()->post->create( array( 'post_status' => 'publish' ) );
+			$good[] = $this->image(
+				array(
+					'post_title'  => '一括検索',
+					'post_parent' => $parent,
+				)
+			);
+			$this->image(
+				array(
+					'post_title'  => '一括検索',
+					'post_status' => 'private',
+				)
+			);
+			wp_cache_delete( $parent, 'posts' );
+		}
+		foreach ( $good as $id ) {
+			wp_cache_delete( $id, 'posts' );
+		}
+		$queries = array();
+		$counter = static function ( $sql ) use ( &$queries ) {
+			$queries[] = $sql;
+			return $sql;
+		};
+		$method  = new ReflectionMethod( MediaSearch::class, 'candidates' );
+		$method->setAccessible( true );
+		foreach ( array( array(), array_fill_keys( $good, array( 'content_image' ) ) ) as $page ) {
+			foreach ( $good as $id ) {
+				wp_cache_delete( get_post( $id )->post_parent, 'posts' );
+				wp_cache_delete( $id, 'posts' );
+			}
+			$queries = array();
+			add_filter( 'query', $counter );
+			try {
+				$candidates = iterator_to_array( $method->invoke( null, $page, array( '一括検索' ), array( 0, 0, array() ) ) );
+			} finally {
+				remove_filter( 'query', $counter );
+			}
+			$this->assertSame( $good, array_column( $candidates, 0 ) );
+			$this->assertLessThanOrEqual( 6, count( $queries ), '画像と添付先は各バッチで一括取得する' );
+		}
+	}
+
+	/**
 	 * 表示フィルターの実行を検出する。
 	 *
 	 * @return void
@@ -239,6 +388,11 @@ class MediaSearchTest extends WP_UnitTestCase {
 				),
 			)
 		);
+		// 最終判定だけでなく SQL でも公開条件に合わない候補を除く.
+		$method = new ReflectionMethod( MediaSearch::class, 'candidates' );
+		$method->setAccessible( true );
+		$candidates = iterator_to_array( $method->invoke( null, array(), array( '候補' ), array( 0, 0, array() ) ) );
+		$this->assertSame( array( $good ), array_column( $candidates, 0 ) );
 		foreach ( array(
 			array( 'query' => '候補' ),
 			array( 'post_id' => $page ),
@@ -345,6 +499,7 @@ class MediaSearchTest extends WP_UnitTestCase {
 		$content = '<img class="wp-image-' . $first . '"><!-- wp:group --><div><img class="wp-image-' . $second . '"><!-- wp:image {"id":' . $third . '} /--></div><!-- /wp:group -->';
 		for ( $i = 0; $i < 55; ++$i ) {
 			$content .= '<img src="https://invalid.example/' . $i . '.png">';
+			$content .= '<img src="' . wp_get_upload_dir()['baseurl'] . '/missing-' . $i . '.png">';
 		}
 		$content .= '<img class="wp-image-' . $last . '">';
 		$post     = self::factory()->post->create(
@@ -369,7 +524,7 @@ class MediaSearchTest extends WP_UnitTestCase {
 		} finally {
 			remove_filter( 'attachment_url_to_postid', $counter );
 		}
-		$this->assertSame( 50, $calls );
+		$this->assertSame( 100, $calls );
 		$this->assertSame( array( $first, $second ), array_column( $result['images'], 'id' ) );
 		wp_delete_post( $second, true );
 		$next = $this->search(

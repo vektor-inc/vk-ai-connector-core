@@ -34,7 +34,7 @@ class MediaSearch {
 						__( 'Does not return image binary data.', 'vk-ai-connector-core' ),
 						__( 'Page images come first; query matches are added, not intersected.', 'vk-ai-connector-core' ),
 						__( 'All whitespace-separated words must match across the searchable fields.', 'vk-ai-connector-core' ),
-						__( 'Reuse the same conditions with next_cursor.', 'vk-ai-connector-core' ),
+						__( 'To continue, pass the returned next_cursor as cursor and keep the same search conditions.', 'vk-ai-connector-core' ),
 					)
 				),
 				'input_schema'        => array(
@@ -115,7 +115,7 @@ class MediaSearch {
 	 * @return bool 公開条件を満たすか。
 	 */
 	private static function visible_post( $post ) {
-		return $post && is_post_status_viewable( $post->post_status ) && '' === $post->post_password && current_user_can( 'read_post', $post->ID );
+		return $post && is_post_status_viewable( $post->post_status ) && is_post_type_viewable( $post->post_type ) && '' === $post->post_password && current_user_can( 'read_post', $post->ID );
 	}
 
 	/**
@@ -201,49 +201,43 @@ class MediaSearch {
 			}
 			$after = $state['after'];
 		}
-		$page            = $post ? self::page_images( $post ) : array();
-		$images          = array();
-		$positions       = array();
-		$cache_suspended = wp_suspend_cache_addition();
-		wp_suspend_cache_addition( true );
-		try {
-			foreach ( self::candidates( $page, $words, $after ) as $candidate ) {
-				list( $id, $position ) = $candidate;
-				$image                 = get_post( $id );
-				if ( ! self::visible_image( $image ) ) {
-					continue;
-				}
-				if ( count( $images ) === $limit ) {
-					$token = wp_generate_uuid4();
-					set_transient(
-						'vkac_media_' . $token,
-						array(
-							'conditions' => $conditions,
-							'after'      => end( $positions ),
-						),
-						HOUR_IN_SECONDS
-					);
-					return array(
-						'images'      => $images,
-						'next_cursor' => $token,
-					);
-				}
-				$fields  = self::matched_fields( $id, $words );
-				$reasons = $page[ $id ] ?? array();
-				if ( $fields ) {
-					$reasons[] = 'query_match';
-				}
-				$images[] = self::format_image( $image, $reasons, $fields );
-				if ( 0 === $position[0] ) {
-					$after[2][] = $id;
-				}
-				$position[2] = $after[2];
-				$positions[] = $position;
+		$page      = $post ? self::page_images( $post ) : array();
+		$images    = array();
+		$positions = array();
+		foreach ( self::candidates( $page, $words, $after ) as $candidate ) {
+			list( $id, $position ) = $candidate;
+			$image                 = get_post( $id );
+			if ( ! self::visible_image( $image ) ) {
+				continue;
 			}
-			return array( 'images' => $images );
-		} finally {
-			wp_suspend_cache_addition( $cache_suspended );
+			if ( count( $images ) === $limit ) {
+				$token = wp_generate_uuid4();
+				set_transient(
+					'vkac_media_' . $token,
+					array(
+						'conditions' => $conditions,
+						'after'      => end( $positions ),
+					),
+					HOUR_IN_SECONDS
+				);
+				return array(
+					'images'      => $images,
+					'next_cursor' => $token,
+				);
+			}
+			$fields  = self::matched_fields( $id, $words );
+			$reasons = $page[ $id ] ?? array();
+			if ( $fields ) {
+				$reasons[] = 'query_match';
+			}
+			$images[] = self::format_image( $image, $reasons, $fields );
+			if ( 0 === $position[0] ) {
+				$after[2][] = $id;
+			}
+			$position[2] = $after[2];
+			$positions[] = $position;
 		}
+		return array( 'images' => $images );
 	}
 
 	/**
@@ -252,7 +246,7 @@ class MediaSearch {
 	 * @return \WP_Error 共通エラー。
 	 */
 	private static function unavailable_page() {
-		return AbilityCategory::vk_ai_connector_core_error( 'media_page_unavailable', __( 'The page is unavailable for image search.', 'vk-ai-connector-core' ) );
+		return AbilityCategory::vk_ai_connector_core_error( 'media_page_unavailable', __( 'Images cannot be searched from the specified page; choose another public page or omit the page and search by words.', 'vk-ai-connector-core' ) );
 	}
 
 	/**
@@ -276,22 +270,31 @@ class MediaSearch {
 		if ( $featured ) {
 			$images[ $featured ] = array( 'featured_image' );
 		}
-		$ids = array();
-		self::block_images( parse_blocks( $post->post_content ), $ids );
-		// URL 解決は重複を除いて最大 50 件、原寸候補と合わせて各 2 回まで.
-		$urls = array();
-		foreach ( $ids as $candidate ) {
-			$id = $candidate;
-			if ( is_string( $candidate ) ) {
-				if ( ! array_key_exists( $candidate, $urls ) && count( $urls ) < 50 ) {
-					$id = attachment_url_to_postid( $candidate );
-					if ( ! $id ) {
-						$original = preg_replace( '/-\d+x\d+(?=\.[a-zA-Z]+$)/', '', $candidate );
-						$id       = $original !== $candidate ? attachment_url_to_postid( $original ) : 0;
-					}
-					$urls[ $candidate ] = $id;
+		$image_references = array();
+		self::block_images( parse_blocks( $post->post_content ), $image_references );
+		// アップロード先の URL だけを最大 50 件、各 3 候補まで解決する.
+		$urls        = array();
+		$upload_base = trailingslashit( preg_replace( '#^https?://#i', '', wp_get_upload_dir()['baseurl'] ) );
+		foreach ( $image_references as $reference ) {
+			$id = $reference;
+			if ( is_string( $reference ) ) {
+				if ( ! preg_match( '#^https?://#i', $reference ) || 0 !== strpos( preg_replace( '#^https?://#i', '', $reference ), $upload_base ) ) {
+					continue;
 				}
-				$id = $urls[ $candidate ] ?? 0;
+				if ( ! array_key_exists( $reference, $urls ) && count( $urls ) < 50 ) {
+					$original   = preg_replace( '/-\d+x\d+(?=\.[a-zA-Z]+$)/', '', $reference );
+					$scaled     = preg_replace( '/(?=\.[a-zA-Z]+$)/', '-scaled', $original );
+					$candidates = array_unique( array( $reference, $original, $scaled ) );
+					$id         = 0;
+					foreach ( $candidates as $candidate ) {
+						$id = attachment_url_to_postid( $candidate );
+						if ( $id ) {
+							break;
+						}
+					}
+					$urls[ $reference ] = $id;
+				}
+				$id = $urls[ $reference ] ?? 0;
 			}
 			if ( $id && ! in_array( 'content_image', $images[ $id ] ?? array(), true ) ) {
 				$images[ $id ] = array_merge( $images[ $id ] ?? array(), array( 'content_image' ) );
@@ -301,13 +304,13 @@ class MediaSearch {
 	}
 
 	/**
-	 * 入れ子を含む画像ブロックから ID を収集する。
+	 * 入れ子を含む画像ブロックから画像 ID または画像 URL を収集する。
 	 *
 	 * @param array $blocks ブロック.
-	 * @param array $ids ID の格納先.
+	 * @param array $image_references 画像 ID（int）または画像 URL（string）の格納先.
 	 * @return void
 	 */
-	private static function block_images( $blocks, &$ids ) {
+	private static function block_images( $blocks, &$image_references ) {
 		$attributes = array(
 			'core/image'      => 'id',
 			'core/cover'      => 'id',
@@ -316,25 +319,25 @@ class MediaSearch {
 		foreach ( $blocks as $block ) {
 			$name = $block['blockName'];
 			if ( isset( $attributes[ $name ], $block['attrs'][ $attributes[ $name ] ] ) ) {
-				$ids[] = (int) $block['attrs'][ $attributes[ $name ] ];
+				$image_references[] = (int) $block['attrs'][ $attributes[ $name ] ];
 			}
 			if ( 'core/gallery' === $name && ! empty( $block['attrs']['ids'] ) && is_array( $block['attrs']['ids'] ) ) {
-				$ids = array_merge( $ids, array_map( 'absint', $block['attrs']['ids'] ) );
+				$image_references = array_merge( $image_references, array_map( 'absint', $block['attrs']['ids'] ) );
 			}
 			$child = 0;
 			foreach ( $block['innerContent'] as $fragment ) {
 				if ( null === $fragment ) {
-					self::block_images( array( $block['innerBlocks'][ $child++ ] ), $ids );
+					self::block_images( array( $block['innerBlocks'][ $child++ ] ), $image_references );
 					continue;
 				}
 				$html = new \WP_HTML_Tag_Processor( $fragment );
 				while ( $html->next_tag( 'IMG' ) ) {
 					if ( preg_match( '/\bwp-image-(\d+)\b/', (string) $html->get_attribute( 'class' ), $match ) ) {
-						$ids[] = (int) $match[1];
+						$image_references[] = (int) $match[1];
 					} else {
 						$url = $html->get_attribute( 'src' );
 						if ( is_string( $url ) ) {
-							$ids[] = $url;
+							$image_references[] = $url;
 						}
 					}
 				}
@@ -374,6 +377,43 @@ class MediaSearch {
 	}
 
 	/**
+	 * 画像と添付先をまとめてキャッシュへ読み込む。
+	 *
+	 * @param array $batch 画像 ID（最大 100 件）.
+	 * @return void
+	 */
+	private static function prime_images( $batch ) {
+		_prime_post_caches( $batch, false, false );
+		$parents = array();
+		foreach ( $batch as $id ) {
+			$image = get_post( $id );
+			if ( $image && $image->post_parent ) {
+				$parents[] = (int) $image->post_parent;
+			}
+		}
+		_prime_post_caches( array_unique( $parents ), false, false );
+	}
+
+	/**
+	 * 最終の権限判定の前に、SQL で公開条件に合う候補へ絞る。
+	 *
+	 * @return string 準備済みの条件。
+	 */
+	private static function visibility_sql() {
+		global $wpdb;
+		$statuses = array_filter( get_post_stati(), 'is_post_status_viewable' );
+		$types    = array_filter( get_post_types(), 'is_post_type_viewable' );
+		$parent   = '1=0';
+		if ( $statuses && $types ) {
+			$status_slots = implode( ',', array_fill( 0, count( $statuses ), '%s' ) );
+			$type_slots   = implode( ',', array_fill( 0, count( $types ), '%s' ) );
+			$parent       = $wpdb->prepare( "p.post_status IN ($status_slots) AND p.post_type IN ($type_slots) AND p.post_password=''", array_merge( array_values( $statuses ), array_values( $types ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- 件数に合わせた %s だけを組み立て、全値を prepare する.
+		}
+		$owner = current_user_can( 'edit_others_posts' ) ? '1=1' : $wpdb->prepare( 'a.post_author=%d', get_current_user_id() );
+		return "a.post_type='attachment' AND a.post_mime_type IN ('image/jpeg','image/png','image/gif','image/webp') AND a.post_status IN ('inherit','publish') AND a.post_password='' AND ((p.ID IS NOT NULL AND ($parent)) OR (p.ID IS NULL AND ($owner)))";
+	}
+
+	/**
 	 * 全メディアを保持せず、ページ候補と ID 昇順の検索候補を逐次返す。
 	 *
 	 * @param array $page ページ候補.
@@ -386,9 +426,12 @@ class MediaSearch {
 		$match    = self::match_sql( $words );
 		$page_ids = array_keys( $page );
 		if ( 0 === $after[0] ) {
-			foreach ( $page_ids as $id ) {
-				if ( ! in_array( $id, $after[2], true ) ) {
-					yield array( $id, array( 0, $id ) );
+			foreach ( array_chunk( $page_ids, 100 ) as $batch ) {
+				self::prime_images( $batch );
+				foreach ( $batch as $id ) {
+					if ( ! in_array( $id, $after[2], true ) ) {
+						yield array( $id, array( 0, $id ) );
+					}
 				}
 			}
 		}
@@ -396,10 +439,12 @@ class MediaSearch {
 		if ( ! $words ) {
 			return;
 		}
+		$visibility = self::visibility_sql();
 		do {
 			// ID によるページ送りなので、削除でオフセットがずれることはない.
-			$sql   = $wpdb->prepare( "SELECT a.ID FROM {$wpdb->posts} a LEFT JOIN {$wpdb->posts} p ON p.ID=a.post_parent WHERE a.post_type=%s AND a.ID>%d AND ($match) ORDER BY a.ID ASC LIMIT 100", 'attachment', $last ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- match は prepare 済みの条件のみ.
+			$sql   = $wpdb->prepare( "SELECT a.ID FROM {$wpdb->posts} a LEFT JOIN {$wpdb->posts} p ON p.ID=a.post_parent WHERE ($visibility) AND a.ID>%d AND ($match) ORDER BY a.ID ASC LIMIT 100", $last ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- visibility と match は prepare 済みの条件のみ.
 			$batch = $wpdb->get_col( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery -- 語の条件を含めて prepare 済み。全件を取得しない.
+			self::prime_images( $batch );
 			foreach ( $batch as $id ) {
 				$last = (int) $id;
 				if ( ! isset( $page[ $last ] ) && ! in_array( $last, $after[2], true ) ) {
