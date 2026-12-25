@@ -81,7 +81,7 @@
 	overflow-x: auto;
 }
 
-/* 幅が狭くても列が 1 文字ずつ折り返さないよう、表の最小幅を決めて、はみ出した分はスクロールさせる */
+/* 設定画面の表は列が 1 文字ずつ折り返さない最小幅を確保する。 */
 .vk-ai-connector-core-table {
 	min-width: 640px;
 }
@@ -490,6 +490,13 @@
 }
 
 @media screen and (min-width: 782px) {
+	/* 管理メニューを開いたプロフィールでも切断操作を枠内に収める。 */
+	.vk-ai-connector-core-table:where(:not(.vk-ai-connector-core-table-settings)) {
+		min-width: 0;
+	}
+	.vk-ai-connector-core-table:where(:not(.vk-ai-connector-core-table-settings)) thead th {
+		word-break: keep-all;
+	}
 	.vk-ai-connector-core-table td.vk-ai-connector-core-date {
 		white-space: normal;
 		word-break: keep-all;
