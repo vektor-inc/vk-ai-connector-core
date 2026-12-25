@@ -954,3 +954,48 @@ msgstr "すべての画像の由来"
 
 msgid "Filter by image source"
 msgstr "画像の由来で絞り込む"
+
+msgid "Add note"
+msgstr "メモを追加"
+
+msgid "Edit note"
+msgstr "メモを編集"
+
+msgid "Add a note to %s"
+msgstr "%s にメモを追加"
+
+msgid "Edit the note for %s"
+msgstr "%s のメモを編集"
+
+msgid "Note for %s"
+msgstr "%s のメモ"
+
+msgid "e.g. Work account"
+msgstr "例: 仕事用アカウント"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Cancel"
+msgstr "キャンセル"
+
+msgid "Saved."
+msgstr "保存しました。"
+
+msgid "Could not save the note. Please try again."
+msgstr "メモを保存できませんでした。もう一度お試しください。"
+
+msgid "You are not allowed to edit this note."
+msgstr "このメモを編集する権限がありません。"
+
+msgid "Use no more than 40 characters."
+msgstr "40 文字以内で入力してください。"
+
+msgid "%1$s (%2$s)"
+msgstr "%1$s（%2$s）"
+
+msgid "When the same AI name appears more than once, choose \"Add note\" and enter the account or device you connected."
+msgstr "同じ名前の AI が並ぶときは、「メモを追加」を押して、つないだアカウントや端末の名前を書いてください。"
+
+msgid "You can then tell the connections apart in the list."
+msgstr "一覧で見分けられます。"

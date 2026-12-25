@@ -35,7 +35,7 @@ class OauthBootstrap {
 	}
 
 	/**
-	 * ChatGPT のアプリ（コネクタ）が名乗る client_id（身元の文書の URL）.
+	 * Codex が名乗る client_id（身元の文書の URL）.
 	 */
 	const CODEX_CLIENT_ID = 'https://chatgpt.com/oauth/codex/client.json';
 
