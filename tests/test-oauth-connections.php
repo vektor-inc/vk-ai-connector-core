@@ -13,6 +13,127 @@
 class OauthConnectionsTest extends WP_UnitTestCase {
 
 	/**
+	 * 接続ごとの保存・権限・境界と削除時の掃除を検証する。
+	 *
+	 * @return void
+	 */
+	public function test_save_note() {
+		$user  = self::factory()->user->create( array( 'role' => 'subscriber' ) );
+		$other = self::factory()->user->create();
+		wp_set_current_user( $user );
+		$first  = $this->create_password( $user, 'Claude' );
+		$second = $this->create_password( $user, 'Claude 2' );
+		// ライブラリが作る同名接続を再現する.
+		$items            = WP_Application_Passwords::get_user_application_passwords( $user );
+		$items[1]['name'] = 'Claude';
+		update_user_meta( $user, WP_Application_Passwords::USERMETA_KEY_APPLICATION_PASSWORDS, $items );
+		$foreign = $this->create_password( $other, 'Claude' );
+		$regular = $this->create_password( $user, 'Regular', '' );
+		$class   = \VektorInc\AiConnectorCore\OAuth\OauthConnections::class;
+		$key     = $class::LABEL_META_PREFIX;
+		$this->assertSame( '', $class::vk_ai_connector_core_get_connections_of( $user )[0]['note'] );
+		foreach ( array(
+			'仕事',
+			'自宅',
+			'Work \\ Mac',
+			str_repeat( 'あ', 40 ),
+			' <b>safe</b> ' => 'safe',
+			'',
+		) as $index => $value ) {
+			$input = is_string( $index ) ? $index : $value;
+			$this->assertSame( $value, $class::save_note( $user, $first, $input ) );
+			$this->assertSame( $value, (string) get_user_meta( $user, $key . $first, true ) );
+			$this->assertSame( '', (string) get_user_meta( $user, $key . $second, true ) );
+		}
+		$this->assertWPError( $class::save_note( $user, $first, str_repeat( 'あ', 41 ) ) );
+		$this->assertWPError( $class::save_note( $user, $foreign, '禁止' ) );
+		$this->assertWPError( $class::save_note( $user, $regular, '禁止' ) );
+		$this->assertWPError( $class::save_note( $other, $foreign, '禁止' ) );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->assertSame( '管理者', $class::save_note( $user, $first, '管理者' ) );
+		wp_set_current_user( $user );
+		$class::save_note( $user, $second, '二つ目' );
+		$this->assertSame( $class::display_name( 'Claude', '管理者' ), $class::vk_ai_connector_core_revoke_connection( $user, $first ) );
+		$this->assertSame( '', get_user_meta( $user, $key . $first, true ) );
+		$this->assertSame( '二つ目', get_user_meta( $user, $key . $second, true ) );
+		$class::vk_ai_connector_core_revoke_own_connections();
+		$this->assertSame( '', get_user_meta( $user, $key . $second, true ) );
+		$third = $this->create_password( $user, 'Third' );
+		$class::save_note( $user, $third, '標準 API' );
+		WP_Application_Passwords::delete_application_password( $user, $third );
+		$this->assertSame( '', get_user_meta( $user, $key . $third, true ) );
+		$fourth = $this->create_password( $user, 'Fourth' );
+		$class::save_note( $user, $fourth, '一括 API' );
+		WP_Application_Passwords::delete_all_application_passwords( $user );
+		$this->assertSame( '', get_user_meta( $user, $key . $fourth, true ) );
+		$this->assertSame( '', get_user_meta( $user, $key . $second, true ) );
+	}
+
+	/**
+	 * 製品の完全一致と行のエスケープを検証する。
+	 *
+	 * @return void
+	 */
+	public function test_connection_product_and_note_rendering() {
+		$bootstrap = \VektorInc\AiConnectorCore\OAuth\OauthBootstrap::class;
+		foreach ( array(
+			$bootstrap::CLAUDE_CODE_CLIENT_ID => 'Claude Code',
+			$bootstrap::CLAUDE_CLIENT_ID      => 'Claude',
+			$bootstrap::CODEX_CLIENT_ID       => 'Codex',
+			$bootstrap::CHATGPT_CLIENT_ID     => 'ChatGPT',
+		) as $id => $product ) {
+			$this->assertSame( $product, $bootstrap::connection_product( $id, 'Other' ) );
+			$this->assertSame( '', $bootstrap::connection_product( $id, $product ) );
+			$this->assertSame( '', $bootstrap::connection_product( $id . '/', 'Other' ) );
+		}
+		$user = self::factory()->user->create();
+		wp_set_current_user( $user );
+		$uuid  = $this->create_password( $user, 'Claude' );
+		$class = \VektorInc\AiConnectorCore\OAuth\OauthConnections::class;
+		update_user_meta( $user, $class::LABEL_META_PREFIX . $uuid, '"<&' );
+		foreach ( array( 'settings', 'profile' ) as $screen ) {
+			ob_start();
+			\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_connection_row( $class::vk_ai_connector_core_get_connections_of( $user )[0], false, $screen );
+			$html = ob_get_clean();
+			$this->assertSame( 2, substr_count( $html, 'class="vk-ai-connector-core-date"' ) );
+			$this->assertStringContainsString( 'vk-ai-note-editor', $html );
+			$this->assertStringContainsString( 'maxlength="40"', $html );
+			$this->assertStringContainsString( 'class="vk-ai-note-error" role="alert"', $html );
+			$this->assertStringContainsString( 'class="vk-ai-note-status" role="status"', $html );
+			$this->assertStringContainsString( 'Add note for Claude', $html );
+			$this->assertStringContainsString( 'Edit note for Claude', $html );
+			$this->assertStringContainsString( 'button-primary button-compact vk-ai-note-save', $html );
+			$this->assertStringContainsString( '&quot;&lt;&amp;', $html );
+			$this->assertStringContainsString( 'Claude Code', $html );
+			if ( 'profile' === $screen ) {
+				$this->assertStringNotContainsString( '<form', $html );
+			}
+		}
+	}
+
+	/**
+	 * 設定画面だけにカード表示用のクラスが付くことを検証する。
+	 *
+	 * @return void
+	 */
+	public function test_settings_table_class() {
+		$user = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $user );
+		$this->create_password( $user, 'Claude' );
+		// 設定画面と共通の行を使うプロフィールを比較する.
+		$page = \VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::class;
+		ob_start();
+		$page::vk_ai_connector_core_render_connections_page();
+		$settings = ob_get_clean();
+		$this->assertSame( 1, substr_count( $settings, 'vk-ai-connector-core-table-settings' ) );
+		ob_start();
+		$page::vk_ai_connector_core_render_profile_connections( get_userdata( $user ) );
+		$profile = ob_get_clean();
+		$this->assertStringContainsString( 'vk-ai-connector-core-table', $profile );
+		$this->assertStringNotContainsString( 'vk-ai-connector-core-table-settings', $profile );
+	}
+
+	/**
 	 * Claude Code の client_id（接続の app_id になる）.
 	 *
 	 * @var string
@@ -666,6 +787,45 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'data-label="User"', $html, '他人の分を含むときはユーザーの見出しが入る' );
 		$this->assertStringContainsString( 'Disconnect Claude (山田 花子)', $html, '切るボタンの読み上げ名に持ち主が入る' );
 		$this->assertStringNotContainsString( 'vk_ai_connector_core_revoke_own_connections', $html );
+	}
+
+	/**
+	 * 日付と時刻の区切り、ユーザー列、表示文字とエスケープを確認する.
+	 *
+	 * @return void
+	 */
+	public function test_vk_ai_connector_core_render_connection_row_datetime() {
+		$page = \VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::class;
+		$user = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$this->create_password( $user, 'Claude' );
+		wp_set_current_user( $user );
+		$connection              = \VektorInc\AiConnectorCore\OAuth\OauthConnections::vk_ai_connector_core_get_connections_of( $user )[0];
+		$connection['last_used'] = $connection['created'];
+		$connection['user_name'] = '<b>テスト管理者</b>';
+		$date_format             = get_option( 'date_format' );
+		$time_format             = get_option( 'time_format' );
+		try {
+			// 両画面で、通常の書式と HTML を含む書式を確かめる.
+			foreach ( array( 'H:i', 'g:i A', 'H:i <' ) as $format ) {
+				update_option( 'time_format', $format );
+				foreach ( array( 'settings', 'profile' ) as $screen ) {
+					ob_start();
+					$page::vk_ai_connector_core_render_connection_row( $connection, true, $screen );
+					$html = ob_get_clean();
+					$this->assertStringContainsString( 'class="vk-ai-connector-core-user"', $html );
+					$this->assertStringContainsString( esc_html( $connection['user_name'] ), $html );
+					preg_match_all( '/<time datetime="([^"]+)"><span>(.*?)<\/span> <span>(.*?)<\/span><\/time>/', $html, $matches, PREG_SET_ORDER );
+					$this->assertCount( 2, $matches );
+					foreach ( $matches as $match ) {
+						$this->assertSame( gmdate( 'c', $connection['created'] ), $match[1] );
+						$this->assertSame( esc_html( $page::vk_ai_connector_core_format_datetime( $connection['created'] ) ), $match[2] . ' ' . $match[3] );
+					}
+				}
+			}
+		} finally {
+			update_option( 'date_format', $date_format );
+			update_option( 'time_format', $time_format );
+		}
 	}
 
 	/**

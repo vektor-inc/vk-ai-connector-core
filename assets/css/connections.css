@@ -81,7 +81,7 @@
 	overflow-x: auto;
 }
 
-/* 幅が狭くても列が 1 文字ずつ折り返さないよう、表の最小幅を決めて、はみ出した分はスクロールさせる */
+/* 設定画面の表は列が 1 文字ずつ折り返さない最小幅を確保する。 */
 .vk-ai-connector-core-table {
 	min-width: 640px;
 }
@@ -368,4 +368,188 @@
 /* リード文と操作表が密着しないようにする。 */
 .form-table td .vk-ai-permissions-explicit > p {
 	margin-bottom: 8px;
+}
+
+.vk-ai-note-product,
+.vk-ai-note-text {
+	display: block;
+	font-weight: normal;
+	overflow-wrap: anywhere;
+}
+
+.vk-ai-note .button {
+	margin-top: 4px;
+}
+
+.vk-ai-connector-core-table .vk-ai-note-editor input {
+	box-sizing: border-box;
+	margin: 0;
+	padding: 0 12px;
+	font-weight: 400;
+	display: block;
+	width: 100%;
+	min-width: 0;
+}
+
+.vk-ai-note-status {
+	color: #007017;
+	font-weight: normal;
+	white-space: nowrap;
+}
+
+.vk-ai-note-error {
+	display: block;
+	margin-top: 4px;
+	margin-bottom: 8px;
+	color: #b32d2e;
+	font-weight: normal;
+}
+
+.vk-ai-note-error:empty {
+	display: none;
+}
+
+@media screen and (min-width: 782px) {
+	/* 同じ行の保存通知をボタンの中央にそろえる。 */
+	.vk-ai-connector-core-table .vk-ai-note-edit,
+	.vk-ai-connector-core-table .vk-ai-note-status {
+		vertical-align: middle;
+	}
+	.vk-ai-note {
+		width: 184px;
+	}
+}
+
+/* ブロック表示より hidden 属性を優先する。 */
+.vk-ai-note [hidden] {
+	display: none;
+}
+
+/* 保存通知が次の行へ折り返したとき、フォーカス枠との間隔を確保する。 */
+.vk-ai-note .vk-ai-note-edit:has(+ .vk-ai-note-status:not(:empty)) {
+	margin-bottom: 6px;
+}
+
+/* メモの列で切断ボタンが隠れないよう、設定画面だけカードにする。 */
+@media screen and (min-width: 782px) and (max-width: 1080px) {
+	.vk-ai-connector-core-table-settings .vk-ai-connector-core-permissions-control {
+		display: inline-flex;
+		width: auto;
+		flex-direction: row;
+		align-items: center;
+		flex-wrap: wrap;
+		justify-content: flex-start;
+	}
+	.vk-ai-connector-core-table-settings.widefat {
+		min-width: 0;
+		border: 0;
+		background: transparent;
+		box-shadow: none;
+	}
+	.vk-ai-connector-core-table-settings thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+	}
+	.vk-ai-connector-core-table-settings,
+	.vk-ai-connector-core-table-settings tbody,
+	.vk-ai-connector-core-table-settings tr,
+	.vk-ai-connector-core-table-settings th,
+	.vk-ai-connector-core-table-settings td {
+		display: block;
+	}
+	.vk-ai-connector-core-table-settings tr,
+	.vk-ai-connector-core-table-settings.striped > tbody > :nth-child(odd) {
+		margin-bottom: 16px;
+		padding: 12px 16px;
+		border: 1px solid #c3c4c7;
+		background: #fff;
+	}
+	.vk-ai-connector-core-table-settings th,
+	.vk-ai-connector-core-table-settings td {
+		padding: 6px 0;
+		white-space: normal;
+		word-break: break-word;
+	}
+	.vk-ai-connector-core-table-settings th[data-label]::before,
+	.vk-ai-connector-core-table-settings td[data-label]::before {
+		display: block;
+		color: #646970;
+		font-size: 12px;
+		font-weight: 400;
+		content: attr(data-label);
+	}
+	.vk-ai-connector-core-table-settings td.vk-ai-connector-core-action {
+		padding-top: 12px;
+	}
+	.vk-ai-connector-core-table-settings .vk-ai-note {
+		width: auto;
+	}
+}
+
+@media screen and (min-width: 782px) {
+	/* 管理メニューを開いたプロフィールでも切断操作を枠内に収める。 */
+	.vk-ai-connector-core-table:where(:not(.vk-ai-connector-core-table-settings)) {
+		min-width: 0;
+	}
+	.vk-ai-connector-core-table:where(:not(.vk-ai-connector-core-table-settings)) thead th {
+		word-break: keep-all;
+	}
+	.vk-ai-connector-core-table td.vk-ai-connector-core-date {
+		white-space: normal;
+		word-break: keep-all;
+	}
+}
+
+/* 日付と時刻の途中で分かれないよう、それぞれをひとまとまりにする。 */
+.vk-ai-connector-core-date time > span {
+	white-space: nowrap;
+}
+
+/* 管理メニューを開いた狭いプロフィールでも、英語の日時と切断操作を収める。 */
+@media screen and (min-width: 782px) and (max-width: 828px) {
+	.vk-ai-connector-core-table:where(:not(.vk-ai-connector-core-table-settings)) th,
+	.vk-ai-connector-core-table:where(:not(.vk-ai-connector-core-table-settings)) td {
+		padding-right: 6px;
+		padding-left: 6px;
+	}
+
+	.vk-ai-connector-core-table:where(:not(.vk-ai-connector-core-table-settings)) .vk-ai-note {
+		width: 168px;
+	}
+}
+
+/* 表の見出しは語の途中で分割しない。 */
+@media screen and (min-width: 1081px) {
+	.vk-ai-connector-core-table thead th {
+		white-space: normal;
+		word-break: keep-all;
+	}
+	.vk-ai-connector-core-table-settings td.vk-ai-connector-core-user {
+		min-width: 6em;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+}
+
+@media screen and (min-width: 783px) and (max-width: 1080px) {
+	.vk-ai-connector-core-table-settings .vk-ai-note-edit:has(+ .vk-ai-note-status:not(:empty)) {
+		margin-bottom: 4px;
+	}
+}
+
+/* 長い連続文字列が表の最小幅を押し広げ、切断操作を隠すのを防ぐ。 */
+@media screen and (min-width: 782px) {
+	.vk-ai-connector-core-table .vk-ai-connector-core-name > strong {
+		overflow-wrap: anywhere;
+	}
+}
+@media screen and (min-width: 1081px) {
+	.vk-ai-connector-core-permissions-control > span {
+		min-width: 9em;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
 }
