@@ -496,7 +496,11 @@
 	white-space: nowrap;
 }
 
+/* 表の見出しは語の途中で分割しない。 */
 @media screen and (min-width: 1081px) {
+	.vk-ai-connector-core-table thead th {
+		white-space: nowrap;
+	}
 	.vk-ai-connector-core-table-settings td.vk-ai-connector-core-user {
 		min-width: 6em;
 		white-space: normal;
