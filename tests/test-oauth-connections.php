@@ -790,6 +790,45 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * 日付と時刻の区切り、ユーザー列、表示文字とエスケープを確認する.
+	 *
+	 * @return void
+	 */
+	public function test_vk_ai_connector_core_render_connection_row_datetime() {
+		$page = \VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::class;
+		$user = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$this->create_password( $user, 'Claude' );
+		wp_set_current_user( $user );
+		$connection              = \VektorInc\AiConnectorCore\OAuth\OauthConnections::vk_ai_connector_core_get_connections_of( $user )[0];
+		$connection['last_used'] = $connection['created'];
+		$connection['user_name'] = '<b>テスト管理者</b>';
+		$date_format             = get_option( 'date_format' );
+		$time_format             = get_option( 'time_format' );
+		try {
+			// 両画面で、通常の書式と HTML を含む書式を確かめる.
+			foreach ( array( 'H:i', 'g:i A', 'H:i <' ) as $format ) {
+				update_option( 'time_format', $format );
+				foreach ( array( 'settings', 'profile' ) as $screen ) {
+					ob_start();
+					$page::vk_ai_connector_core_render_connection_row( $connection, true, $screen );
+					$html = ob_get_clean();
+					$this->assertStringContainsString( 'class="vk-ai-connector-core-user"', $html );
+					$this->assertStringContainsString( esc_html( $connection['user_name'] ), $html );
+					preg_match_all( '/<time datetime="([^"]+)"><span>(.*?)<\/span> <span>(.*?)<\/span><\/time>/', $html, $matches, PREG_SET_ORDER );
+					$this->assertCount( 2, $matches );
+					foreach ( $matches as $match ) {
+						$this->assertSame( gmdate( 'c', $connection['created'] ), $match[1] );
+						$this->assertSame( esc_html( $page::vk_ai_connector_core_format_datetime( $connection['created'] ) ), $match[2] . ' ' . $match[3] );
+					}
+				}
+			}
+		} finally {
+			update_option( 'date_format', $date_format );
+			update_option( 'time_format', $time_format );
+		}
+	}
+
+	/**
 	 * 権限変更リンクが標準ボタンとして自分・他人のプロフィールを指すことを確認する.
 	 *
 	 * @return void

@@ -708,17 +708,17 @@ class OauthConnectionsPage {
 			</div>
 		</th>
 		<?php if ( $show_user ) : ?>
-			<td data-label="<?php echo esc_attr__( 'User', 'vk-ai-connector-core' ); ?>"><?php echo esc_html( $connection['user_name'] ); ?></td>
+			<td class="vk-ai-connector-core-user" data-label="<?php echo esc_attr__( 'User', 'vk-ai-connector-core' ); ?>"><?php echo esc_html( $connection['user_name'] ); ?></td>
 		<?php endif; ?>
 		<?php if ( 'settings' === $return_screen ) : ?>
 			<td data-label="<?php echo esc_attr__( 'Operations entrusted to AI', 'vk-ai-connector-core' ); ?>"><span class="vk-ai-connector-core-permissions-control"><span><?php echo esc_html( \VektorInc\AiConnectorCore\Permissions\AiPermissions::summary( $connection['user_id'] ) ); ?></span>
 			<?php $edit_url = $is_own ? admin_url( 'profile.php#vk-ai-connector-core-connections' ) : admin_url( 'user-edit.php?user_id=' . $connection['user_id'] . '#vk-ai-connector-core-connections' ); ?>
 			<a class="button button-compact" href="<?php echo esc_url( $edit_url ); ?>"><?php esc_html_e( 'Change', 'vk-ai-connector-core' ); ?></a></span></td>
 		<?php endif; ?>
-		<td class="vk-ai-connector-core-date" data-label="<?php echo esc_attr__( 'Allowed on', 'vk-ai-connector-core' ); ?>"><time datetime="<?php echo esc_attr( gmdate( 'c', $connection['created'] ) ); ?>"><?php echo esc_html( self::vk_ai_connector_core_format_datetime( $connection['created'] ) ); ?></time></td>
+		<td class="vk-ai-connector-core-date" data-label="<?php echo esc_attr__( 'Allowed on', 'vk-ai-connector-core' ); ?>"><time datetime="<?php echo esc_attr( gmdate( 'c', $connection['created'] ) ); ?>"><span><?php echo esc_html( wp_date( get_option( 'date_format' ), (int) $connection['created'] ) ); ?></span> <span><?php echo esc_html( wp_date( get_option( 'time_format' ), (int) $connection['created'] ) ); ?></span></time></td>
 		<td class="vk-ai-connector-core-date" data-label="<?php echo esc_attr__( 'Last used', 'vk-ai-connector-core' ); ?>">
 			<?php if ( $connection['last_used'] > 0 ) : ?>
-				<time datetime="<?php echo esc_attr( gmdate( 'c', $connection['last_used'] ) ); ?>"><?php echo esc_html( self::vk_ai_connector_core_format_datetime( $connection['last_used'] ) ); ?></time>
+				<time datetime="<?php echo esc_attr( gmdate( 'c', $connection['last_used'] ) ); ?>"><span><?php echo esc_html( wp_date( get_option( 'date_format' ), (int) $connection['last_used'] ) ); ?></span> <span><?php echo esc_html( wp_date( get_option( 'time_format' ), (int) $connection['last_used'] ) ); ?></span></time>
 			<?php else : ?>
 				<span class="vk-ai-connector-core-muted"><?php esc_html_e( 'Not used yet', 'vk-ai-connector-core' ); ?></span>
 			<?php endif; ?>

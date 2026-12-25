@@ -490,3 +490,41 @@
 		word-break: keep-all;
 	}
 }
+
+/* 日付と時刻の途中で分かれないよう、それぞれをひとまとまりにする。 */
+.vk-ai-connector-core-date time > span {
+	white-space: nowrap;
+}
+
+@media screen and (min-width: 1081px) {
+	.vk-ai-connector-core-table-settings td.vk-ai-connector-core-user {
+		min-width: 6em;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+}
+
+/* この幅では標準ボタンの baseline が上端になるため、通知と中央でそろえる。 */
+@media screen and (min-width: 783px) and (max-width: 1080px) {
+	.vk-ai-connector-core-table-settings .vk-ai-note-edit,
+	.vk-ai-connector-core-table-settings .vk-ai-note-status {
+		vertical-align: middle;
+	}
+	.vk-ai-connector-core-table-settings .vk-ai-note-edit:has(+ .vk-ai-note-status:not(:empty)) {
+		margin-bottom: 4px;
+	}
+}
+
+/* 長い連続文字列が表の最小幅を押し広げ、切断操作を隠すのを防ぐ。 */
+@media screen and (min-width: 782px) {
+	.vk-ai-connector-core-table .vk-ai-connector-core-name > strong {
+		overflow-wrap: anywhere;
+	}
+}
+@media screen and (min-width: 1081px) {
+	.vk-ai-connector-core-permissions-control > span {
+		min-width: 6em;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+}
