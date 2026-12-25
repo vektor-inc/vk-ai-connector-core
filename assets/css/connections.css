@@ -410,6 +410,11 @@
 }
 
 @media screen and (min-width: 782px) {
+	/* 同じ行の保存通知をボタンの中央にそろえる。 */
+	.vk-ai-connector-core-table .vk-ai-note-edit,
+	.vk-ai-connector-core-table .vk-ai-note-status {
+		vertical-align: middle;
+	}
 	.vk-ai-note {
 		width: 184px;
 	}
@@ -499,7 +504,8 @@
 /* 表の見出しは語の途中で分割しない。 */
 @media screen and (min-width: 1081px) {
 	.vk-ai-connector-core-table thead th {
-		white-space: nowrap;
+		white-space: normal;
+		word-break: keep-all;
 	}
 	.vk-ai-connector-core-table-settings td.vk-ai-connector-core-user {
 		min-width: 6em;
