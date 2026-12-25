@@ -390,11 +390,13 @@
 .vk-ai-note-status {
 	color: #007017;
 	font-weight: normal;
+	white-space: nowrap;
 }
 
 .vk-ai-note-error {
 	display: block;
-	margin-top: 8px;
+	margin-top: 4px;
+	margin-bottom: 8px;
 	color: #b32d2e;
 	font-weight: normal;
 }
