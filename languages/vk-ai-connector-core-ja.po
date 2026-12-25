@@ -961,10 +961,10 @@ msgstr "メモを追加"
 msgid "Edit note"
 msgstr "メモを編集"
 
-msgid "Add a note to %s"
+msgid "Add note for %s"
 msgstr "%s にメモを追加"
 
-msgid "Edit the note for %s"
+msgid "Edit note for %s"
 msgstr "%s のメモを編集"
 
 msgid "Note for %s"

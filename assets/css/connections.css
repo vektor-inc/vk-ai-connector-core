@@ -388,8 +388,25 @@
 }
 
 .vk-ai-note-status {
-	display: block;
+	color: #007017;
 	font-weight: normal;
+}
+
+.vk-ai-note-error {
+	display: block;
+	margin-top: 8px;
+	color: #b32d2e;
+	font-weight: normal;
+}
+
+.vk-ai-note-error:empty {
+	display: none;
+}
+
+@media screen and (min-width: 782px) {
+	.vk-ai-note {
+		width: 184px;
+	}
 }
 
 /* ブロック表示より hidden 属性を優先する。 */

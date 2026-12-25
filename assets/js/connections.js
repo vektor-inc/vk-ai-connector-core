@@ -129,6 +129,7 @@
 		var cancel = box.querySelector( '.vk-ai-note-cancel' );
 		var text = box.querySelector( '.vk-ai-note-text' );
 		var status = box.querySelector( '.vk-ai-note-status' );
+		var alert = box.querySelector( '.vk-ai-note-error' );
 		var busy = false;
 		var sync = function () {
 			edit.textContent = text.textContent ? edit.dataset.edit : edit.dataset.add;
@@ -136,6 +137,8 @@
 		};
 		var close = function () {
 			if ( busy ) { return; }
+			status.textContent = '';
+			alert.textContent = '';
 			editor.hidden = true;
 			edit.hidden = false;
 			text.hidden = false;
@@ -154,14 +157,16 @@
 			text.hidden = true;
 			editor.hidden = false;
 			input.focus();
+			input.select();
 		} );
 		cancel.addEventListener( 'click', close );
 		var submit = function () {
 			if ( busy ) { return; }
 			busy = true;
+			alert.textContent = '';
 			save.disabled = cancel.disabled = input.disabled = true;
 			var body = new URLSearchParams( { action: 'vk_ai_connector_core_save_note', nonce: box.dataset.nonce, user_id: box.dataset.user, uuid: box.dataset.uuid, note: input.value } );
-			fetch( window.ajaxurl, { method: 'POST', body: body } ).then( function ( response ) { return response.json(); }, function () { throw new Error( status.dataset.failed ); } ).then( function ( result ) {
+			fetch( window.ajaxurl, { method: 'POST', body: body } ).then( function ( response ) { return response.json(); } ).catch( function () { throw new Error( status.dataset.failed ); } ).then( function ( result ) {
 				if ( ! result.success ) { throw new Error( typeof result.data === 'string' ? result.data : status.dataset.failed ); }
 				text.textContent = result.data.note;
 				var row = box.closest( 'tr' );
@@ -172,7 +177,7 @@
 				close();
 				status.textContent = status.dataset.saved;
 			} ).catch( function ( error ) {
-				status.textContent = error.message || status.dataset.failed;
+				alert.textContent = error.message || status.dataset.failed;
 			} ).finally( function () {
 				busy = false;
 				save.disabled = cancel.disabled = input.disabled = false;

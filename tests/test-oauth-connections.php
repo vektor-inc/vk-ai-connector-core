@@ -96,6 +96,12 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 			\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_connection_row( $class::vk_ai_connector_core_get_connections_of( $user )[0], false, $screen );
 			$html = ob_get_clean();
 			$this->assertStringContainsString( 'vk-ai-note-editor', $html );
+			$this->assertStringContainsString( 'maxlength="40"', $html );
+			$this->assertStringContainsString( 'class="vk-ai-note-error" role="alert"', $html );
+			$this->assertStringContainsString( 'class="vk-ai-note-status" role="status"', $html );
+			$this->assertStringContainsString( 'Add note for Claude', $html );
+			$this->assertStringContainsString( 'Edit note for Claude', $html );
+			$this->assertStringContainsString( 'button-primary button-compact vk-ai-note-save', $html );
 			$this->assertStringContainsString( '&quot;&lt;&amp;', $html );
 			$this->assertStringContainsString( 'Claude Code', $html );
 			if ( 'profile' === $screen ) {
