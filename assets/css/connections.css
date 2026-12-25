@@ -508,6 +508,13 @@
 	white-space: nowrap;
 }
 
+/* 管理メニューを開いた狭いプロフィールでも、英語の日時と切断操作を収める。 */
+@media screen and (min-width: 782px) and (max-width: 828px) {
+	.vk-ai-connector-core-table:where(:not(.vk-ai-connector-core-table-settings)) .vk-ai-note {
+		width: 144px;
+	}
+}
+
 /* 表の見出しは語の途中で分割しない。 */
 @media screen and (min-width: 1081px) {
 	.vk-ai-connector-core-table thead th {
