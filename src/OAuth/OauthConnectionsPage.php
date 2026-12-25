@@ -526,7 +526,7 @@ class OauthConnectionsPage {
 				</p>
 		<?php else : ?>
 			<div class="vk-ai-connector-core-table-wrap" role="region" tabindex="0" aria-label="<?php esc_attr_e( 'List of connected AI', 'vk-ai-connector-core' ); ?>">
-				<table class="widefat striped vk-ai-connector-core-table">
+				<table class="widefat striped vk-ai-connector-core-table vk-ai-connector-core-table-settings">
 					<caption class="screen-reader-text"><?php esc_html_e( 'List of connected AI', 'vk-ai-connector-core' ); ?></caption>
 					<thead>
 						<tr>
@@ -715,8 +715,8 @@ class OauthConnectionsPage {
 			<?php $edit_url = $is_own ? admin_url( 'profile.php#vk-ai-connector-core-connections' ) : admin_url( 'user-edit.php?user_id=' . $connection['user_id'] . '#vk-ai-connector-core-connections' ); ?>
 			<a class="button button-compact" href="<?php echo esc_url( $edit_url ); ?>"><?php esc_html_e( 'Change', 'vk-ai-connector-core' ); ?></a></span></td>
 		<?php endif; ?>
-		<td data-label="<?php echo esc_attr__( 'Allowed on', 'vk-ai-connector-core' ); ?>"><time datetime="<?php echo esc_attr( gmdate( 'c', $connection['created'] ) ); ?>"><?php echo esc_html( self::vk_ai_connector_core_format_datetime( $connection['created'] ) ); ?></time></td>
-		<td data-label="<?php echo esc_attr__( 'Last used', 'vk-ai-connector-core' ); ?>">
+		<td class="vk-ai-connector-core-date" data-label="<?php echo esc_attr__( 'Allowed on', 'vk-ai-connector-core' ); ?>"><time datetime="<?php echo esc_attr( gmdate( 'c', $connection['created'] ) ); ?>"><?php echo esc_html( self::vk_ai_connector_core_format_datetime( $connection['created'] ) ); ?></time></td>
+		<td class="vk-ai-connector-core-date" data-label="<?php echo esc_attr__( 'Last used', 'vk-ai-connector-core' ); ?>">
 			<?php if ( $connection['last_used'] > 0 ) : ?>
 				<time datetime="<?php echo esc_attr( gmdate( 'c', $connection['last_used'] ) ); ?>"><?php echo esc_html( self::vk_ai_connector_core_format_datetime( $connection['last_used'] ) ); ?></time>
 			<?php else : ?>

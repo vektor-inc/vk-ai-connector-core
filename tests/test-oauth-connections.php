@@ -95,6 +95,7 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 			ob_start();
 			\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_connection_row( $class::vk_ai_connector_core_get_connections_of( $user )[0], false, $screen );
 			$html = ob_get_clean();
+			$this->assertSame( 2, substr_count( $html, 'class="vk-ai-connector-core-date"' ) );
 			$this->assertStringContainsString( 'vk-ai-note-editor', $html );
 			$this->assertStringContainsString( 'maxlength="40"', $html );
 			$this->assertStringContainsString( 'class="vk-ai-note-error" role="alert"', $html );
@@ -108,6 +109,28 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 				$this->assertStringNotContainsString( '<form', $html );
 			}
 		}
+	}
+
+	/**
+	 * 設定画面だけにカード表示用のクラスが付くことを検証する。
+	 *
+	 * @return void
+	 */
+	public function test_settings_table_class() {
+		$user = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $user );
+		$this->create_password( $user, 'Claude' );
+		// 設定画面と共通の行を使うプロフィールを比較する.
+		$page = \VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::class;
+		ob_start();
+		$page::vk_ai_connector_core_render_connections_page();
+		$settings = ob_get_clean();
+		$this->assertSame( 1, substr_count( $settings, 'vk-ai-connector-core-table-settings' ) );
+		ob_start();
+		$page::vk_ai_connector_core_render_profile_connections( get_userdata( $user ) );
+		$profile = ob_get_clean();
+		$this->assertStringContainsString( 'vk-ai-connector-core-table', $profile );
+		$this->assertStringNotContainsString( 'vk-ai-connector-core-table-settings', $profile );
 	}
 
 	/**
