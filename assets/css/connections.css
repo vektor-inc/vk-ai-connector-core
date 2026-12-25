@@ -489,7 +489,7 @@
 	}
 }
 
-@media screen and (min-width: 1081px) {
+@media screen and (min-width: 782px) {
 	.vk-ai-connector-core-table td.vk-ai-connector-core-date {
 		white-space: normal;
 		word-break: keep-all;
@@ -514,12 +514,7 @@
 	}
 }
 
-/* この幅では標準ボタンの baseline が上端になるため、通知と中央でそろえる。 */
 @media screen and (min-width: 783px) and (max-width: 1080px) {
-	.vk-ai-connector-core-table-settings .vk-ai-note-edit,
-	.vk-ai-connector-core-table-settings .vk-ai-note-status {
-		vertical-align: middle;
-	}
 	.vk-ai-connector-core-table-settings .vk-ai-note-edit:has(+ .vk-ai-note-status:not(:empty)) {
 		margin-bottom: 4px;
 	}
@@ -533,7 +528,7 @@
 }
 @media screen and (min-width: 1081px) {
 	.vk-ai-connector-core-permissions-control > span {
-		min-width: 6em;
+		min-width: 9em;
 		white-space: normal;
 		overflow-wrap: anywhere;
 	}
