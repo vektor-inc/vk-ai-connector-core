@@ -14,6 +14,38 @@ namespace VektorInc\AiConnectorCore\OAuth;
  */
 class OauthConnectionsPage {
 	/**
+	 * 管理画面のメモ保存を受け付ける。
+	 *
+	 * @return void
+	 */
+	public static function save_note() {
+		check_ajax_referer( 'vk_ai_connector_core_note', 'nonce' );
+		$user_id = isset( $_POST['user_id'] ) ? absint( $_POST['user_id'] ) : 0;
+		$uuid    = isset( $_POST['uuid'] ) && is_string( $_POST['uuid'] ) ? sanitize_text_field( wp_unslash( $_POST['uuid'] ) ) : '';
+		$note    = isset( $_POST['note'] ) && is_string( $_POST['note'] ) ? sanitize_text_field( wp_unslash( $_POST['note'] ) ) : '';
+		$result  = OauthConnections::save_note( $user_id, $uuid, $note );
+		if ( is_wp_error( $result ) ) {
+			wp_send_json_error( $result->get_error_message(), 400 );
+		}
+		$item = \WP_Application_Passwords::get_user_application_password( $user_id, $uuid );
+		$name = OauthConnections::display_name( $item['name'], $result );
+		/* translators: %s: AI name. */
+		$label = sprintf( __( 'Disconnect %s', 'vk-ai-connector-core' ), $name );
+		if ( get_current_user_id() !== $user_id ) {
+			/* translators: 1: AI name, 2: user name. */
+			$label = sprintf( __( 'Disconnect %1$s (%2$s)', 'vk-ai-connector-core' ), $name, get_userdata( $user_id )->display_name );
+		}
+		wp_send_json_success(
+			array(
+				'note'    => $result,
+				'label'   => $label,
+				/* translators: %s: AI name. */
+				'confirm' => sprintf( __( 'Disconnect "%s"? This AI will no longer be able to use your site.', 'vk-ai-connector-core' ), $name ),
+			)
+		);
+	}
+
+	/**
 	 * 「設定 > VK AI Connector」のページのスラッグ.
 	 *
 	 * @return string ページのスラッグ.
@@ -514,6 +546,7 @@ class OauthConnectionsPage {
 						<?php endforeach; ?>
 					</tbody>
 				</table>
+		<p class="description"><?php esc_html_e( 'When the same AI name appears more than once, choose "Add note" and enter the account or device you connected.', 'vk-ai-connector-core' ); ?> <?php esc_html_e( 'You can then tell the connections apart in the list.', 'vk-ai-connector-core' ); ?></p>
 			</div>
 		<?php endif; ?>
 		<p><?php echo esc_html( $show_user ? __( 'Entrusted operations are set per user and apply to every AI connected as that user. Choose Change to open AI Connections on the user’s profile.', 'vk-ai-connector-core' ) : __( 'Entrusted operations apply to every AI you connect. Choose Change to open AI Connections on your profile.', 'vk-ai-connector-core' ) ); ?></p>
@@ -607,7 +640,8 @@ class OauthConnectionsPage {
 			<?php foreach ( $connections as $connection ) : ?>
 				<?php self::vk_ai_connector_core_render_connection_row( $connection, false, $is_own ? 'profile' : 'user-edit' ); ?>
 			<?php endforeach; ?>
-			</tbody></table></div>
+			</tbody></table>
+		<p class="description"><?php esc_html_e( 'When the same AI name appears more than once, choose "Add note" and enter the account or device you connected.', 'vk-ai-connector-core' ); ?> <?php esc_html_e( 'You can then tell the connections apart in the list.', 'vk-ai-connector-core' ); ?></p></div>
 			<?php if ( $is_own && count( $connections ) >= 2 ) : ?>
 				<p><a class="button vk-ai-connector-core-revoke" data-confirm="<?php esc_attr_e( 'Disconnect all of your AI connections? These AI will no longer be able to use your site.', 'vk-ai-connector-core' ); ?>" href="<?php echo esc_url( $bulk_url ); ?>"><?php esc_html_e( 'Disconnect all of my connections', 'vk-ai-connector-core' ); ?></a></p>
 			<?php endif; ?>
@@ -626,18 +660,20 @@ class OauthConnectionsPage {
 	 * @internal
 	 */
 	public static function vk_ai_connector_core_render_connection_row( $connection, $show_user, $return_screen = 'settings' ) {
+		$note   = $connection['note'] ?? '';
+		$name   = OauthConnections::display_name( $connection['name'], $note );
 		$is_own = get_current_user_id() === $connection['user_id'];
 
 		// ボタンの読み上げ名と、確認の文を作る。ほかの人の分は、誰の接続かも含める.
 		if ( $is_own ) {
 			/* translators: %s: AI name. */
-			$label = sprintf( __( 'Disconnect %s', 'vk-ai-connector-core' ), $connection['name'] );
+			$label = sprintf( __( 'Disconnect %s', 'vk-ai-connector-core' ), $name );
 		} else {
 			/* translators: 1: AI name, 2: user name. */
-			$label = sprintf( __( 'Disconnect %1$s (%2$s)', 'vk-ai-connector-core' ), $connection['name'], $connection['user_name'] );
+			$label = sprintf( __( 'Disconnect %1$s (%2$s)', 'vk-ai-connector-core' ), $name, $connection['user_name'] );
 		}
 		/* translators: %s: AI name. */
-		$confirm    = sprintf( __( 'Disconnect "%s"? This AI will no longer be able to use your site.', 'vk-ai-connector-core' ), $connection['name'] );
+		$confirm    = sprintf( __( 'Disconnect "%s"? This AI will no longer be able to use your site.', 'vk-ai-connector-core' ), $name );
 		$revoke_url = wp_nonce_url(
 			add_query_arg(
 				array(
@@ -652,7 +688,21 @@ class OauthConnectionsPage {
 		);
 		?>
 	<tr>
-		<th scope="row" class="vk-ai-connector-core-name" data-label="<?php echo esc_attr__( 'AI name', 'vk-ai-connector-core' ); ?>"><?php echo esc_html( $connection['name'] ); ?></th>
+		<th scope="row" class="vk-ai-connector-core-name" data-label="<?php echo esc_attr__( 'AI name', 'vk-ai-connector-core' ); ?>"><strong><?php echo esc_html( $connection['name'] ); ?></strong>
+			<?php
+			if ( ! empty( $connection['product'] ) ) :
+				?>
+				<span class="vk-ai-note-product vk-ai-connector-core-muted"><?php echo esc_html( $connection['product'] ); ?></span><?php endif; ?>
+			<div class="vk-ai-note" data-user="<?php echo esc_attr( $connection['user_id'] ); ?>" data-uuid="<?php echo esc_attr( $connection['uuid'] ); ?>" data-nonce="<?php echo esc_attr( wp_create_nonce( 'vk_ai_connector_core_note' ) ); ?>">
+				<span class="vk-ai-note-text"><?php echo esc_html( $note ); ?></span>
+				<button hidden type="button" class="button button-compact vk-ai-note-edit" data-add="<?php esc_attr_e( 'Add note', 'vk-ai-connector-core' ); ?>" data-edit="<?php esc_attr_e( 'Edit note', 'vk-ai-connector-core' ); ?>" data-add-label="<?php echo esc_attr( sprintf( /* translators: %s: AI name. */ __( 'Add a note to %s', 'vk-ai-connector-core' ), $connection['name'] ) ); ?>" data-edit-label="<?php echo esc_attr( sprintf( /* translators: %s: AI name. */ __( 'Edit the note for %s', 'vk-ai-connector-core' ), $connection['name'] ) ); ?>"><?php echo esc_html( '' === $note ? __( 'Add note', 'vk-ai-connector-core' ) : __( 'Edit note', 'vk-ai-connector-core' ) ); ?></button>
+				<div class="vk-ai-note-editor" hidden>
+					<input type="text" value="<?php echo esc_attr( $note ); ?>" aria-label="<?php echo esc_attr( sprintf( /* translators: %s: AI name. */ __( 'Note for %s', 'vk-ai-connector-core' ), $connection['name'] ) ); ?>" placeholder="<?php esc_attr_e( 'e.g. Work account', 'vk-ai-connector-core' ); ?>">
+					<button type="button" class="button button-compact vk-ai-note-save"><?php esc_html_e( 'Save', 'vk-ai-connector-core' ); ?></button>
+					<button type="button" class="button button-compact vk-ai-note-cancel"><?php esc_html_e( 'Cancel', 'vk-ai-connector-core' ); ?></button>
+				</div>
+				<span class="vk-ai-note-status" role="status" data-saved="<?php esc_attr_e( 'Saved.', 'vk-ai-connector-core' ); ?>" data-failed="<?php esc_attr_e( 'Could not save the note. Please try again.', 'vk-ai-connector-core' ); ?>"></span>
+			</div></th>
 		<?php if ( $show_user ) : ?>
 			<td data-label="<?php echo esc_attr__( 'User', 'vk-ai-connector-core' ); ?>"><?php echo esc_html( $connection['user_name'] ); ?></td>
 		<?php endif; ?>

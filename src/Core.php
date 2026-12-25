@@ -67,6 +67,8 @@ class Core {
 		add_filter( 'gettext', array( OAuth\OauthConsentText::class, 'vk_ai_connector_core_filter_oauth_text' ), 10, 3 );
 		add_action( 'init', array( OAuth\OauthDiscovery::class, 'vk_ai_connector_core_add_openid_configuration_rewrite_rule' ) );
 		add_action( 'init', array( OAuth\OauthDiscovery::class, 'vk_ai_connector_core_maybe_flush_openid_rewrite_rules' ), 20 );
+		add_action( 'wp_ajax_vk_ai_connector_core_save_note', array( OAuth\OauthConnectionsPage::class, 'save_note' ) );
+		add_action( 'wp_delete_application_password', array( OAuth\OauthConnections::class, 'delete_note' ), 10, 2 );
 		add_action( 'admin_menu', array( OAuth\OauthConnectionsPage::class, 'vk_ai_connector_core_register_connections_page' ) );
 		// WordPress が未登録ページを拒否する直前に、旧 URL だけを転送する.
 		add_action( 'wp_admin_page_not_found', array( OAuth\OauthConnectionsPage::class, 'vk_ai_connector_core_redirect_legacy_page' ) );

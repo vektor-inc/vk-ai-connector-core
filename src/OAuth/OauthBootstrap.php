@@ -17,8 +17,35 @@ namespace VektorInc\AiConnectorCore\OAuth;
  */
 class OauthBootstrap {
 	/**
+	 * 保存済みの発行元と名前から製品の補助表示を返す。
+	 *
+	 * @param string $app_id 発行元.
+	 * @param string $name 名前.
+	 * @return string 異なる場合のみ製品名。
+	 */
+	public static function connection_product( $app_id, $name ) {
+		$products = array(
+			self::CLAUDE_CODE_CLIENT_ID => 'Claude Code',
+			self::CLAUDE_CLIENT_ID      => 'Claude',
+			self::CODEX_CLIENT_ID       => 'Codex',
+			self::CHATGPT_CLIENT_ID     => 'ChatGPT',
+		);
+		$product  = $products[ $app_id ] ?? '';
+		return $product === $name ? '' : $product;
+	}
+
+	/**
 	 * ChatGPT のアプリ（コネクタ）が名乗る client_id（身元の文書の URL）.
 	 */
+	const CODEX_CLIENT_ID = 'https://chatgpt.com/oauth/codex/client.json';
+
+	/** Claude Code の発行元。 */
+	const CLAUDE_CODE_CLIENT_ID = 'https://claude.ai/oauth/claude-code-client-metadata';
+
+	/** Claude の発行元。 */
+	const CLAUDE_CLIENT_ID = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
+
+	/** ChatGPT の発行元。 */
 	const CHATGPT_CLIENT_ID = 'https://chatgpt.com/oauth/client.json';
 
 	/**
@@ -56,7 +83,7 @@ class OauthBootstrap {
 		}
 
 		$publishers['openai-codex'] = array(
-			'client_ids' => array( 'https://chatgpt.com/oauth/codex/client.json' ),
+			'client_ids' => array( self::CODEX_CLIENT_ID ),
 			'host'       => 'chatgpt.com',
 		);
 

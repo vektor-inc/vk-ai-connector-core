@@ -369,3 +369,30 @@
 .form-table td .vk-ai-permissions-explicit > p {
 	margin-bottom: 8px;
 }
+
+.vk-ai-note-product,
+.vk-ai-note-text {
+	display: block;
+	font-weight: normal;
+	overflow-wrap: anywhere;
+}
+
+.vk-ai-note .button {
+	margin-top: 4px;
+}
+
+.vk-ai-note-editor input {
+	display: block;
+	width: 100%;
+	min-width: 0;
+}
+
+.vk-ai-note-status {
+	display: block;
+	font-weight: normal;
+}
+
+/* ブロック表示より hidden 属性を優先する。 */
+.vk-ai-note [hidden] {
+	display: none;
+}

@@ -119,6 +119,80 @@
 		window.addEventListener( 'load', fit );
 	}
 
+	// 同時編集を一行に絞り、入力値を HTML として解釈しない。
+	var activeNote = null;
+	document.querySelectorAll( '.vk-ai-note' ).forEach( function ( box ) {
+		var edit = box.querySelector( '.vk-ai-note-edit' );
+		var editor = box.querySelector( '.vk-ai-note-editor' );
+		var input = editor.querySelector( 'input' );
+		var save = box.querySelector( '.vk-ai-note-save' );
+		var cancel = box.querySelector( '.vk-ai-note-cancel' );
+		var text = box.querySelector( '.vk-ai-note-text' );
+		var status = box.querySelector( '.vk-ai-note-status' );
+		var busy = false;
+		var sync = function () {
+			edit.textContent = text.textContent ? edit.dataset.edit : edit.dataset.add;
+			edit.setAttribute( 'aria-label', text.textContent ? edit.dataset.editLabel : edit.dataset.addLabel );
+		};
+		var close = function () {
+			if ( busy ) { return; }
+			editor.hidden = true;
+			edit.hidden = false;
+			text.hidden = false;
+			activeNote = null;
+			edit.focus();
+		};
+		edit.addEventListener( 'click', function () {
+			if ( activeNote ) {
+				if ( activeNote.busy() ) { return; }
+				activeNote.close();
+			}
+			activeNote = { close: close, busy: function () { return busy; } };
+			input.value = text.textContent;
+			status.textContent = '';
+			edit.hidden = true;
+			text.hidden = true;
+			editor.hidden = false;
+			input.focus();
+		} );
+		cancel.addEventListener( 'click', close );
+		var submit = function () {
+			if ( busy ) { return; }
+			busy = true;
+			save.disabled = cancel.disabled = input.disabled = true;
+			var body = new URLSearchParams( { action: 'vk_ai_connector_core_save_note', nonce: box.dataset.nonce, user_id: box.dataset.user, uuid: box.dataset.uuid, note: input.value } );
+			fetch( window.ajaxurl, { method: 'POST', body: body } ).then( function ( response ) { return response.json(); }, function () { throw new Error( status.dataset.failed ); } ).then( function ( result ) {
+				if ( ! result.success ) { throw new Error( typeof result.data === 'string' ? result.data : status.dataset.failed ); }
+				text.textContent = result.data.note;
+				var row = box.closest( 'tr' );
+				row.querySelector( '[data-confirm]' ).dataset.confirm = result.data.confirm;
+				row.querySelector( '.vk-ai-connector-core-revoke' ).setAttribute( 'aria-label', result.data.label );
+				sync();
+				busy = false;
+				close();
+				status.textContent = status.dataset.saved;
+			} ).catch( function ( error ) {
+				status.textContent = error.message || status.dataset.failed;
+			} ).finally( function () {
+				busy = false;
+				save.disabled = cancel.disabled = input.disabled = false;
+				if ( ! editor.hidden ) { input.focus(); }
+			} );
+		};
+		save.addEventListener( 'click', submit );
+		input.addEventListener( 'keydown', function ( event ) {
+			if ( event.key === 'Enter' ) {
+				event.preventDefault();
+				if ( ! event.isComposing && event.keyCode !== 229 ) { submit(); }
+			} else if ( event.key === 'Escape' && ! event.isComposing ) {
+				event.preventDefault();
+				close();
+			}
+		} );
+		sync();
+		edit.hidden = false;
+	} );
+
 	// 接続を切る前の確認。キャンセルしたら送信しない。
 	document.querySelectorAll( 'form[data-confirm], a[data-confirm]' ).forEach( function ( form ) {
 		form.addEventListener( 'A' === form.tagName ? 'click' : 'submit', function ( event ) {

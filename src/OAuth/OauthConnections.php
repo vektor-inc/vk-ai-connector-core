@@ -16,6 +16,61 @@ namespace VektorInc\AiConnectorCore\OAuth;
  * @internal
  */
 class OauthConnections {
+	/** メモの保存キーの接頭辞。 */
+	const LABEL_META_PREFIX = '_vk_ai_connector_core_connection_label_';
+
+	/**
+	 * メモを権限・接続確認後に保存する。
+	 *
+	 * @param int    $user_id 持ち主.
+	 * @param string $uuid 接続 UUID.
+	 * @param string $note メモ.
+	 * @return string|\WP_Error 保存したメモまたはエラー。
+	 */
+	public static function save_note( $user_id, $uuid, $note ) {
+		if ( ! self::vk_ai_connector_core_can_manage_connections_of( $user_id ) ) {
+			return new \WP_Error( 'forbidden', __( 'You are not allowed to edit this note.', 'vk-ai-connector-core' ) );
+		}
+		$item = \WP_Application_Passwords::get_user_application_password( $user_id, $uuid );
+		if ( ! wp_is_uuid( $uuid ) || ! self::vk_ai_connector_core_is_oauth_connection( $item ) ) {
+			return new \WP_Error( 'not_found', __( 'This connection was not found. It may have already been disconnected.', 'vk-ai-connector-core' ) );
+		}
+		$note = sanitize_text_field( $note );
+		if ( preg_match_all( '/./us', $note ) > 40 ) {
+			return new \WP_Error( 'too_long', __( 'Use no more than 40 characters.', 'vk-ai-connector-core' ) );
+		}
+		$key = self::LABEL_META_PREFIX . $uuid;
+		if ( '' === $note ) {
+			delete_user_meta( $user_id, $key );
+		} else {
+			update_user_meta( $user_id, $key, wp_slash( $note ) );
+		}
+		return $note;
+	}
+
+	/**
+	 * 削除された接続のメモだけを消す。
+	 *
+	 * @param int   $user_id 持ち主.
+	 * @param array $item 削除された接続.
+	 * @return void
+	 */
+	public static function delete_note( $user_id, $item ) {
+		delete_user_meta( $user_id, self::LABEL_META_PREFIX . $item['uuid'] );
+	}
+
+	/**
+	 * メモを添えた表示名を返す。
+	 *
+	 * @param string $name AI の名前.
+	 * @param string $note メモ.
+	 * @return string 出力前の表示名。
+	 */
+	public static function display_name( $name, $note ) {
+		/* translators: 1: AI name, 2: note. */
+		return '' === $note ? $name : sprintf( __( '%1$s (%2$s)', 'vk-ai-connector-core' ), $name, $note );
+	}
+
 	/**
 	 * アプリケーションパスワードが、OAuth でつないだ AI の接続かを返す.
 	 *
@@ -125,6 +180,8 @@ class OauthConnections {
 				'user_name' => $user->display_name,
 				'uuid'      => (string) $item['uuid'],
 				'name'      => (string) $item['name'],
+				'note'      => (string) get_user_meta( $user_id, self::LABEL_META_PREFIX . $item['uuid'], true ),
+				'product'   => OauthBootstrap::connection_product( $item['app_id'], $item['name'] ),
 				'created'   => (int) $item['created'],
 				'last_used' => empty( $item['last_used'] ) ? 0 : (int) $item['last_used'],
 			);
@@ -161,11 +218,12 @@ class OauthConnections {
 			return new \WP_Error( 'vk_ai_connector_core_not_found', __( 'This connection was not found. It may have already been disconnected.', 'vk-ai-connector-core' ) );
 		}
 
+		$name   = self::display_name( $item['name'], (string) get_user_meta( $user_id, self::LABEL_META_PREFIX . $uuid, true ) );
 		$result = \WP_Application_Passwords::delete_application_password( (int) $user_id, (string) $uuid );
 		if ( is_wp_error( $result ) ) {
 			return $result;
 		}
-		return (string) $item['name'];
+		return $name;
 	}
 
 	/**
