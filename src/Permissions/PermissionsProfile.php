@@ -88,7 +88,7 @@ class PermissionsProfile {
 					<p class="description" id="vk-ai-permissions-select-description"><?php esc_html_e( 'Future AI operations will remain unavailable until enabled here.', 'vk-ai-connector-core' ); ?></p>
 				</div>
 				<div id="vk-ai-permissions-choices">
-					<p><?php esc_html_e( 'Connected AI can always read posts, including drafts, and see the site name and WordPress version.', 'vk-ai-connector-core' ); ?></p>
+					<p><?php esc_html_e( 'Connected AI can always read posts and patterns, including drafts, and see the site name and WordPress version.', 'vk-ai-connector-core' ); ?></p>
 
 					<div class="vk-ai-permissions-bulk" hidden>
 						<button type="button" class="button" data-selected="true" data-message="<?php esc_attr_e( 'All operations selected.', 'vk-ai-connector-core' ); ?>"><?php esc_html_e( 'Select all', 'vk-ai-connector-core' ); ?></button>

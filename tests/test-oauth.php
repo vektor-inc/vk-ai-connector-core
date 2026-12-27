@@ -173,7 +173,7 @@ class OauthTest extends WP_UnitTestCase {
 		// 説明文は、AI の名前・サイトの名前を差し込め、できることと公開中の記事への影響を伝える.
 		$text = sprintf( __( $consent, 'mcp-oauth' ), 'Claude', 'サンプル工務店', 'Claude' ); // phpcs:ignore WordPress.WP.I18n.NonSingularStringLiteralText,WordPress.WP.I18n.MissingTranslatorsComment -- テストで原文を変数で渡すため.
 		$this->assertStringContainsString( 'Claude が、あなたの代わりに サンプル工務店 へつなぐ', $text, '許可を求めている AI の名前とサイトの名前が入る' );
-		$this->assertStringContainsString( '記事（下書きを含む）を読み、サイト情報を知る', $text );
+		$this->assertStringContainsString( '記事とパターン（下書きを含む）を読み、サイト情報を知る', $text );
 		$this->assertStringContainsString( '下書きを作る・書き換える', $text );
 		$this->assertStringContainsString( '公開中の記事を書き換える', $text );
 		$this->assertStringContainsString( '下書きを公開する', $text );

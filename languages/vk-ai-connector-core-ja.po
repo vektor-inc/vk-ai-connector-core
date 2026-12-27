@@ -535,8 +535,8 @@ msgstr "任せる操作を選ぶ"
 msgid "Future AI operations will remain unavailable until enabled here."
 msgstr "今後、AI にできる操作が増えたときは、ここでオンにするまで任せません。"
 
-msgid "Connected AI can always read posts, including drafts, and see the site name and WordPress version."
-msgstr "記事（下書きを含む）を読むことと、サイト名・WordPress のバージョンを知ることは、つないである AI なら常にできます。"
+msgid "Connected AI can always read posts and patterns, including drafts, and see the site name and WordPress version."
+msgstr "記事とパターン（下書きを含む）を読むことと、サイト名・WordPress のバージョンを知ることは、つないである AI なら常にできます。"
 
 msgid "Posts"
 msgstr "記事"
@@ -571,8 +571,8 @@ msgstr "任せるには、ユーザー本人か管理者が、次の画面の「
 msgid "AI cannot change this setting. Ask a person to perform the operation in the editor if urgent."
 msgstr "この設定は AI からは変えられません。急ぐときは、人が編集画面で操作してください。"
 
-msgid "Read posts (including drafts) and site information"
-msgstr "記事（下書きを含む）を読み、サイト情報を知る"
+msgid "Read posts and patterns (including drafts) and site information"
+msgstr "記事とパターン（下書きを含む）を読み、サイト情報を知る"
 
 msgid "The following operations are allowed:"
 msgstr "次のことができます。"
@@ -1002,3 +1002,93 @@ msgstr "同じ名前の AI が並ぶときは、「メモを追加」を押し�
 
 msgid "You can then tell the connections apart in the list."
 msgstr "一覧で見分けられます。"
+
+msgid "Patterns"
+msgstr "パターン"
+
+msgid "Rewrite patterns"
+msgstr "パターンを書き換える"
+
+msgid "Changes to synced patterns appear immediately on every page that uses them."
+msgstr "同期パターンの変更は、使っているすべてのページにすぐ反映されます。"
+
+msgid "To entrust this, also turn on \"%s\"."
+msgstr "任せるには「%s」もオンにしてください。"
+
+msgid "Rewriting a published synced pattern requires both \"%1$s\" and \"%2$s\"."
+msgstr "公開中の同期パターンを書き換えるには、「%1$s」と「%2$s」の両方が必要です。"
+
+msgid "The user can enable all of the following under AI Connections on their profile, or an administrator can enable them on the user edit screen: %s."
+msgstr "任せるには、ユーザー本人がプロフィール画面で、または管理者がユーザー編集画面で、「AI との接続」欄の次の項目をすべてオンにします（%s）。"
+
+msgid "Rewrite patterns (reusable groups of blocks used on multiple pages)"
+msgstr "パターン（複数のページで使い回すブロックのまとまり）を書き換える"
+
+msgid "Rewriting a synced pattern immediately changes every page that uses it."
+msgstr "同期パターンを書き換えると、使っているすべてのページにすぐ反映されます。"
+
+msgid "Published synced patterns cannot be rewritten until \"%s\" is also entrusted."
+msgstr "公開中の同期パターンは、「%s」も任せるまで書き換えられません。"
+
+msgid "List patterns"
+msgstr "パターンの一覧"
+
+msgid "Lists the patterns saved on this site (ID, title, whether it is synced, status, and whether the connected user can edit it) and the total number."
+msgstr "このサイトに保存されたパターンの一覧（ID・タイトル・同期の有無・状態・つないだユーザーが編集できるか）と総数を返します。"
+
+msgid "Content is not included; use get-pattern to read one."
+msgstr "本文は含みません。読むには get-pattern を使います。"
+
+msgid "Patterns bundled with themes or plugins are not listed."
+msgstr "テーマやプラグインに同梱されたパターンは一覧に含みません。"
+
+msgid "Get pattern"
+msgstr "パターンの取得"
+
+msgid "Returns one pattern by ID: title, content (block editor saved format), whether it is synced, status, and the edit URL."
+msgstr "ID を指定してパターンを 1 件返します。タイトル・本文（ブロックエディタの保存形式）・同期の有無・状態・編集画面の URL です。"
+
+msgid "The ID is the \"ref\" value of a wp:block block in post content."
+msgstr "ID は、記事の本文にある wp:block ブロックの \"ref\" の値です。"
+
+msgid "Update pattern"
+msgstr "パターンの書き換え"
+
+msgid "Rewrites the content of an existing pattern and returns the saved pattern."
+msgstr "既存のパターンの本文を書き換え、保存後のパターンを返します。"
+
+msgid "The title, status and sync setting do not change."
+msgstr "タイトル・状態・同期の設定は変わりません。"
+
+msgid "Changes to a synced pattern appear immediately on every page that uses it."
+msgstr "同期パターンの変更は、使っている全ページにすぐ反映されます。"
+
+msgid "If you want to change only one page, do not rewrite the pattern; ask a person first."
+msgstr "1 ページだけ変えたいときは、パターンを書き換えず、先に人に確認してください。"
+
+msgid "Rewriting a pattern that is not synced does not change the pages where it was already inserted."
+msgstr "同期していないパターンを書き換えても、挿入済みのページは変わりません。"
+
+msgid "Do not remove block names (metadata.name), because the content overridden on each page would stop being applied."
+msgstr "ブロックの名前（metadata.name）は消さないでください。ページごとの上書き内容が効かなくなります。"
+
+msgid "Call get-pattern first to read the current content."
+msgstr "先に get-pattern で今の内容を読んでください。"
+
+msgid "The connected user (roles: %s) is not allowed to read patterns. Connect with a user whose role can edit posts, such as Author or Editor."
+msgstr "つないだユーザー（役割: %s）はパターンを読めません。投稿者や編集者など、記事を編集できる役割のユーザーでつないでください。"
+
+msgid "The \"content\" input is required."
+msgstr "入力の \"content\" は必須です。"
+
+msgid "No pattern with ID %d exists, or the connected user is not allowed to read it. Call list-patterns to see the available patterns."
+msgstr "ID %d のパターンは存在しないか、つないだユーザーには読む権限がありません。list-patterns で使えるパターンを確認してください。"
+
+msgid "No pattern with ID %d exists, or the connected user is not allowed to edit it. Call list-patterns and check can_edit."
+msgstr "ID %d のパターンは存在しないか、つないだユーザーには編集する権限がありません。list-patterns の can_edit を確認してください。"
+
+msgid "The pattern %d is in the trash. Ask a person to restore it from the trash first."
+msgstr "パターン %d はゴミ箱にあります。先に、人にゴミ箱から復元してもらってください。"
+
+msgid "The \"ref\" of a wp:block block in the content is a pattern ID; read it with get-pattern."
+msgstr "本文中の wp:block ブロックの \"ref\" はパターンの ID です。get-pattern で読めます。"

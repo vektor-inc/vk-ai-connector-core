@@ -51,6 +51,61 @@ class AiPermissionsTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * 道具ごとに必要な項目をすべて返す。
+	 *
+	 * @return void
+	 */
+	public function test_items_for_ability() {
+		$permissions = \VektorInc\AiConnectorCore\Permissions\AiPermissions::class;
+		$draft       = self::factory()->post->create(
+			array(
+				'post_type'   => 'wp_block',
+				'post_status' => 'draft',
+			)
+		);
+		$published   = self::factory()->post->create( array( 'post_type' => 'wp_block' ) );
+		$cases       = array(
+			array( 'list-patterns', array(), array() ),
+			array( 'get-pattern', array( 'id' => $published ), array() ),
+			array( 'update-pattern', array( 'id' => $draft ), array( 'update_pattern' ) ),
+			array( 'update-pattern', array( 'id' => $published ), array( 'update_pattern', 'live' ) ),
+			array( 'update-pattern', array(), array( 'update_pattern', 'live' ) ),
+			array( 'update-post', array( 'id' => $published ), array( 'live' ) ),
+			array( 'unknown', array(), array( '' ) ),
+		);
+		foreach ( $cases as list( $name, $input, $expected ) ) {
+			$this->assertSame( $expected, $permissions::items_for_ability( 'vk-ai-connector-core/' . $name, $input ), $name );
+		}
+	}
+
+	/**
+	 * 足りない項目の名前を拒否文に示す。
+	 *
+	 * @return void
+	 */
+	public function test_check_items() {
+		$permissions = \VektorInc\AiConnectorCore\Permissions\AiPermissions::class;
+		$user_id     = self::factory()->user->create();
+		$required    = array( 'update_pattern', 'live' );
+		$both        = 'Rewriting a published synced pattern requires both "Rewrite patterns" and "Rewrite published posts".';
+		$cases       = array(
+			array( array( 'update_pattern' ), 'can enable "Rewrite published posts" under' ),
+			array( array( 'live' ), 'can enable "Rewrite patterns" under' ),
+			array( array(), 'on the user edit screen: Rewrite patterns, Rewrite published posts.' ),
+		);
+		foreach ( $cases as list( $allowed, $expected ) ) {
+			$permissions::save( $user_id, 'select', $allowed );
+			$message = $permissions::check_items( $user_id, $required )->get_error_message();
+			$this->assertStringContainsString( $expected, $message );
+			$this->assertStringContainsString( $both, $message );
+		}
+		$permissions::save( $user_id, 'select', $required );
+		$this->assertTrue( $permissions::check_items( $user_id, $required ) );
+		$this->assertTrue( $permissions::check_items( $user_id, array() ) );
+		$this->assertSame( 'vk_ai_connector_core_unregistered_operation', $permissions::check_items( $user_id, array( '' ) )->get_error_code() );
+	}
+
+	/**
 	 * 道具の実行時に WordPress 権限と AI 許可を確認する。
 	 *
 	 * @return void
@@ -114,8 +169,8 @@ class AiPermissionsTest extends WP_UnitTestCase {
 		ob_start();
 		\VektorInc\AiConnectorCore\Permissions\PermissionsProfile::render( get_userdata( $user_id ) );
 		$output = ob_get_clean();
-		$this->assertSame( 4, substr_count( $output, 'scope="rowgroup"' ) );
-		foreach ( array( 'Posts', 'Images', 'Categories and tags', 'Create or edit terms', 'Delete terms', 'This cannot be undone.' ) as $label ) {
+		$this->assertSame( 5, substr_count( $output, 'scope="rowgroup"' ) );
+		foreach ( array( 'Posts', 'Patterns', 'Rewrite patterns', 'Images', 'Categories and tags', 'Create or edit terms', 'Delete terms', 'This cannot be undone.' ) as $label ) {
 			$this->assertStringContainsString( $label, $output );
 		}
 		$this->assertStringContainsString( 'id="vk-ai-permissions-choices"', $output );
@@ -133,7 +188,7 @@ class AiPermissionsTest extends WP_UnitTestCase {
 		$document = new DOMDocument();
 		$document->loadHTML( '<?xml encoding="UTF-8">' . $output );
 		$xpath = new DOMXPath( $document );
-		$this->assertSame( 4, $xpath->query( '//table[contains(@class, "vk-ai-permissions-table")]/tbody' )->length );
+		$this->assertSame( 5, $xpath->query( '//table[contains(@class, "vk-ai-permissions-table")]/tbody' )->length );
 		$this->assertSame( 1, $xpath->query( '//caption[text()="Choose operations to allow"]' )->length );
 		$this->assertSame( 1, $xpath->query( '//*[@role="status"]' )->length );
 		$buttons = $xpath->query( '//div[@class="vk-ai-permissions-bulk"][@hidden]/button' );

@@ -54,11 +54,8 @@ class AbilityCategory {
 			if ( true !== $permission ) {
 				return $permission;
 			}
-			$item = \VektorInc\AiConnectorCore\Permissions\AiPermissions::item_for_ability( $name, is_array( $input ) ? $input : array() );
-			if ( null === $item || \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), $item ) ) {
-				return true;
-			}
-			return \VektorInc\AiConnectorCore\Permissions\AiPermissions::denied( get_current_user_id(), $item );
+			$items = \VektorInc\AiConnectorCore\Permissions\AiPermissions::items_for_ability( $name, is_array( $input ) ? $input : array() );
+			return \VektorInc\AiConnectorCore\Permissions\AiPermissions::check_items( get_current_user_id(), $items );
 		};
 
 		// 呼び出し側の annotations を残しつつ、公開設定を足す.
