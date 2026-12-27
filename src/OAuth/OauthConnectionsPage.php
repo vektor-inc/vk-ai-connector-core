@@ -462,7 +462,7 @@ class OauthConnectionsPage {
 			<?php self::vk_ai_connector_core_render_address_field( 'vk-ai-connector-core-address-chatgpt', $address ); ?>
 			<h4 class="vk-ai-connector-core-steps-heading"><?php esc_html_e( 'How to connect', 'vk-ai-connector-core' ); ?></h4>
 			<ol class="ol-decimal vk-ai-connector-core-steps">
-				<li><?php esc_html_e( 'Open "Plugins" in the left menu, choose "Add > Add custom MCP server", and paste the address into the server URL.', 'vk-ai-connector-core' ); ?></li>
+				<li><?php esc_html_e( 'Open "Plugins" in the left menu of ChatGPT, choose "Add > Add custom MCP server", and paste the address into the server URL.', 'vk-ai-connector-core' ); ?></li>
 				<li><?php esc_html_e( 'Leave the authentication as "OAuth", check "I understand and want to continue", and choose "Create as plugin".', 'vk-ai-connector-core' ); ?></li>
 				<li><?php esc_html_e( 'Choose "Connect" on the added plugin, log in and allow.', 'vk-ai-connector-core' ); ?></li>
 			</ol>
@@ -474,10 +474,10 @@ class OauthConnectionsPage {
 			<?php self::vk_ai_connector_core_render_address_field( 'vk-ai-connector-core-address', $address ); ?>
 			<h4 class="vk-ai-connector-core-steps-heading"><?php esc_html_e( 'How to connect', 'vk-ai-connector-core' ); ?></h4>
 			<ul class="ul-disc vk-ai-connector-core-steps">
-				<li><?php esc_html_e( 'Personal account: Open "Plugins" in the left menu, choose "Add > Custom connector", and paste the address. Then choose "Connect" on the added connector, log in and allow.', 'vk-ai-connector-core' ); ?></li>
+				<li><?php esc_html_e( 'Personal account: Open "Plugins" in the left menu of Claude, choose "Add > Custom connector", and paste the address. Then choose "Connect" on the added connector, log in and allow.', 'vk-ai-connector-core' ); ?></li>
 				<li><?php esc_html_e( 'Team (organization) account: An administrator registers the address in "Organization settings > Connectors > Add connector > Add custom connector". The administrator connects from "Connect" in the "Tool permissions" tab of the added connector, and each member then chooses "Connect" on their own.', 'vk-ai-connector-core' ); ?></li>
 			</ul>
-			<p class="vk-ai-connector-core-description"><?php esc_html_e( 'To reduce the approvals asked for each use of a tool, set it to "Always allow". On a personal account, use "Plugins > the added connector > Permissions". On a team account, an administrator sets it in "Organization settings > Connectors > the added connector > Tool permissions".', 'vk-ai-connector-core' ); ?></p>
+			<p class="vk-ai-connector-core-description"><?php esc_html_e( 'To reduce the approvals asked for each use of a tool, set it to "Always allow". On a personal account, use "Plugins > the added connector > Permissions" in Claude. On a team account, an administrator sets it in "Organization settings > Connectors > the added connector > Tool permissions".', 'vk-ai-connector-core' ); ?></p>
 			<p class="vk-ai-connector-core-description">
 				<?php
 				printf(
