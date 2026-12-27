@@ -667,6 +667,7 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 				'Rewriting a pattern that is not synced does not change pages where its content was inserted as a copy, but pages that still reference it change immediately.' => '同期していないパターンを書き換えても、内容をコピーして挿入したページは変わりませんが、このパターンを参照しているページはすぐに変わります。',
 				'The current content of the pattern %d could not be saved to the revision history, so it was not rewritten. Ask a person to rewrite it in the editor.' => 'パターン %d の今の内容を履歴に保存できなかったため、書き換えていません。編集画面で書き換えるよう人に依頼してください。',
 				'The pattern %d was changed while it was being rewritten, so it was not rewritten. Call get-pattern to read it again, then retry.' => '書き換えの途中でパターン %d が変更されたため、書き換えていません。get-pattern で読み直してから、もう一度実行してください。',
+				'The pattern %d is being rewritten by another request, so it was not rewritten. Call get-pattern to read it again, then retry.' => 'ID %d のパターンは別の処理が書き換えている途中のため、書き換えませんでした。get-pattern で読み直してから、もう一度実行してください。',
 			);
 			foreach ( $cases as $original => $expected ) {
 				// phpcs:ignore WordPress.WP.I18n.NonSingularStringLiteralText -- 表の各文を順に確かめる.
@@ -1165,48 +1166,190 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * 同時に行われた書き換えは、先の方が中断しても、書き換え前の本文が履歴に残る.
+	 * パターンの排他の名前を返す.
+	 *
+	 * @param int $post_id パターンの ID.
+	 * @return string 名前.
+	 */
+	private function lock_name( $post_id ) {
+		global $wpdb;
+		return 'vkac_' . md5( $wpdb->dbname . ':' . $wpdb->posts . ':' . $post_id );
+	}
+
+	/**
+	 * 別のリクエストを模す、別の DB 接続を返す.
+	 *
+	 * @return wpdb 接続.
+	 */
+	private function other_connection() {
+		return new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+	}
+
+	/**
+	 * 本文を「after」に書き換える.
+	 *
+	 * @param int $post_id パターンの ID.
+	 * @return array<string, mixed>|WP_Error 書き換えの結果.
+	 */
+	private function rewrite( $post_id ) {
+		return PatternAbilities::update_pattern(
+			array(
+				'id'      => $post_id,
+				'content' => 'after',
+			)
+		);
+	}
+
+	/**
+	 * 別の接続が排他を持つ間は、何も書かずに 409 を返す.
 	 *
 	 * @return void
 	 */
-	public function test_update_pattern_overlapping_keeps_previous_content() {
+	public function test_update_pattern_refuses_while_locked() {
+		$this->login_as( 'editor' );
+		$post_id = $this->create_pattern();
+		$another = $this->create_pattern();
+		$before  = get_post( $post_id )->post_content;
+		$other   = $this->other_connection();
+		$this->assertSame( '1', $other->get_var( $other->prepare( 'SELECT GET_LOCK( %s, 0 )', $this->lock_name( $post_id ) ) ) );
+		try {
+			$result = $this->rewrite( $post_id );
+			$this->assertSame( 'vk_ai_connector_core_pattern_locked', $this->error_code( $result ) );
+			$this->assertSame( 409, $result->get_error_data()['status'] );
+			$this->assertSame( $before, get_post( $post_id )->post_content );
+			$this->assertSame( array(), wp_get_post_revisions( $post_id ) );
+			$this->assertNotWPError( $this->rewrite( $another ), 'ほかのパターン' );
+		} finally {
+			$other->get_var( $other->prepare( 'SELECT RELEASE_LOCK( %s )', $this->lock_name( $post_id ) ) );
+			$other->close();
+		}
+		$this->assertNotWPError( $this->rewrite( $post_id ) );
+	}
+
+	/**
+	 * 版を作る時点から保持数の適用まで排他を持ち、その間の書き換えは断る.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_holds_lock_until_history_is_trimmed() {
 		$this->login_as( 'administrator' );
+		$other = $this->other_connection();
 		foreach ( array( 1, 2 ) as $keep ) {
 			$post_id = $this->create_pattern();
 			$before  = get_post( $post_id )->post_content;
-			$limit   = static function () use ( $keep ) {
+			for ( $i = 0; $i < $keep; $i++ ) {
+				_wp_put_post_revision( array_merge( get_post( $post_id, ARRAY_A ), array( 'post_content' => 'older ' . $i ) ) );
+			}
+			$limit = static function () use ( $keep ) {
 				return $keep;
 			};
-			$later   = null;
-			// 先の書き換えが版を作った直後に、後の書き換えを最後まで行う.
-			$overlap = static function () use ( &$later, $post_id ) {
-				if ( null !== $later ) {
+			$seen  = array();
+			$busy  = false;
+			$probe = function () use ( &$seen, &$busy, $other, $post_id ) {
+				if ( $busy ) {
 					return;
 				}
-				$later = false;
-				$later = PatternAbilities::update_pattern(
-					array(
-						'id'      => $post_id,
-						'content' => 'later',
-					)
+				$busy   = true;
+				$seen[] = array(
+					current_action(),
+					$other->get_var( $other->prepare( 'SELECT IS_FREE_LOCK( %s )', $this->lock_name( $post_id ) ) ),
+					$this->error_code( $this->rewrite( $post_id ) ),
 				);
+				$busy   = false;
 			};
 			add_filter( 'wp_wp_block_revisions_to_keep', $limit );
-			add_action( '_wp_put_post_revision', $overlap );
-			$first = PatternAbilities::update_pattern(
-				array(
-					'id'      => $post_id,
-					'content' => 'first',
-				)
-			);
-			remove_action( '_wp_put_post_revision', $overlap );
+			add_action( '_wp_put_post_revision', $probe );
+			add_action( 'wp_delete_post_revision', $probe );
+			$result = $this->rewrite( $post_id );
+			remove_action( '_wp_put_post_revision', $probe );
+			remove_action( 'wp_delete_post_revision', $probe );
 			remove_filter( 'wp_wp_block_revisions_to_keep', $limit );
 
-			$this->assertNotWPError( $later, (string) $keep );
-			$this->assertSame( 'vk_ai_connector_core_pattern_changed', $this->error_code( $first ), (string) $keep );
-			$this->assertSame( 'later', get_post( $post_id )->post_content, (string) $keep );
+			$this->assertNotWPError( $result, (string) $keep );
+			$actions = array_column( $seen, 0 );
+			$this->assertContains( '_wp_put_post_revision', $actions, (string) $keep );
+			$this->assertContains( 'wp_delete_post_revision', $actions, (string) $keep );
+			foreach ( $seen as list( $action, $free, $code ) ) {
+				$this->assertSame( '0', $free, $keep . ' ' . $action );
+				$this->assertSame( 'vk_ai_connector_core_pattern_locked', $code, $keep . ' ' . $action );
+			}
 			$this->assertContains( $before, wp_list_pluck( wp_get_post_revisions( $post_id ), 'post_content' ), (string) $keep );
 		}
+		$other->close();
+	}
+
+	/**
+	 * 成功・中断・失敗・例外のいずれでも排他を解放する.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_releases_lock() {
+		global $wpdb;
+		$this->login_as( 'administrator' );
+		$other = $this->other_connection();
+		foreach ( array( 'success', 'recheck', 'save', 'exception' ) as $case ) {
+			$post_id = $this->create_pattern();
+			$change  = static function () use ( $wpdb, $post_id ) {
+				$wpdb->update( $wpdb->posts, array( 'post_status' => 'draft' ), array( 'ID' => $post_id ) );
+			};
+			$fail    = static function ( $maybe_empty, $postarr ) use ( $case ) {
+				if ( 'wp_block' !== $postarr['post_type'] ) {
+					return $maybe_empty;
+				}
+				if ( 'exception' === $case ) {
+					throw new RuntimeException( 'stop' );
+				}
+				return true;
+			};
+			if ( 'recheck' === $case ) {
+				add_action( '_wp_put_post_revision', $change );
+			} elseif ( 'success' !== $case ) {
+				add_filter( 'wp_insert_post_empty_content', $fail, 10, 2 );
+			}
+			try {
+				$result = $this->rewrite( $post_id );
+				$this->assertSame( 'success' !== $case, is_wp_error( $result ), $case );
+			} catch ( RuntimeException $exception ) {
+				$this->assertSame( 'exception', $case );
+			}
+			remove_action( '_wp_put_post_revision', $change );
+			remove_filter( 'wp_insert_post_empty_content', $fail );
+			$this->assertSame( '1', $other->get_var( $other->prepare( 'SELECT IS_FREE_LOCK( %s )', $this->lock_name( $post_id ) ) ), $case );
+		}
+		$other->close();
+	}
+
+	/**
+	 * 名前つきロックの実行が失敗する DB では、排他なしで書き換える.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_without_named_lock() {
+		$this->login_as( 'editor' );
+		$post_id = $this->create_pattern();
+		$break   = static function ( $query ) {
+			return false !== strpos( $query, 'GET_LOCK' ) ? 'SELECT broken FROM' : $query;
+		};
+		add_filter( 'query', $break );
+		$result = $this->rewrite( $post_id );
+		remove_filter( 'query', $break );
+		$this->assertNotWPError( $result );
+		$this->assertSame( 'after', get_post( $post_id )->post_content );
+	}
+
+	/**
+	 * 排他を取る前にキャッシュした内容ではなく、DB の内容を書き換える.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_reads_again_after_lock() {
+		global $wpdb;
+		$this->login_as( 'editor' );
+		$post_id = $this->create_pattern();
+		get_post( $post_id );
+		$wpdb->update( $wpdb->posts, array( 'post_content' => 'saved by another request' ), array( 'ID' => $post_id ) );
+		$this->assertNotWPError( $this->rewrite( $post_id ) );
+		$this->assertContains( 'saved by another request', wp_list_pluck( wp_get_post_revisions( $post_id ), 'post_content' ) );
 	}
 
 	/**
@@ -1235,15 +1378,16 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 	 *
 	 * @param int      $post_id パターンの ID.
 	 * @param callable $change  キャッシュを消さずに DB を書き換える処理.
+	 * @param string   $content 書き換える本文.
 	 * @return array<string, mixed>|WP_Error 書き換えの結果.
 	 */
-	private function update_with_change( $post_id, $change ) {
+	private function update_with_change( $post_id, $change, $content = 'after' ) {
 		add_action( '_wp_put_post_revision', $change );
 		try {
 			return PatternAbilities::update_pattern(
 				array(
 					'id'      => $post_id,
-					'content' => 'after',
+					'content' => $content,
 				)
 			);
 		} finally {
@@ -1273,22 +1417,14 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 		$key      = $wpdb->get_blog_prefix() . 'user_roles';
 		$author   = self::factory()->user->create( array( 'role' => 'editor' ) );
 		$original = get_option( $key );
-		// 説明 => 最初の unfiltered_html の有無・途中で変える権限・その値・エラー.
+		$reduced  = $original;
+		unset( $reduced['editor']['capabilities']['edit_others_posts'] );
+		// 説明 => 途中で保存するロール定義.
 		$cases = array(
-			'編集権限が減った'               => array( true, 'edit_others_posts', false, 'vk_ai_connector_core_pattern_not_editable' ),
-			'unfiltered_html が無くなった' => array( true, 'unfiltered_html', false, 'vk_ai_connector_core_pattern_changed' ),
-			'unfiltered_html が付いた'   => array( false, 'unfiltered_html', true, 'vk_ai_connector_core_pattern_changed' ),
+			'編集権限が減った' => $reduced,
+			'定義が空になった' => array(),
 		);
-		// マルチサイトの unfiltered_html は、ロールではなく特権管理者かどうかで決まる.
-		if ( is_multisite() ) {
-			$cases = array_slice( $cases, 0, 1 );
-		}
-		foreach ( $cases as $name => list( $unfiltered, $cap, $value, $expected ) ) {
-			$roles = $original;
-
-			$roles['editor']['capabilities']['unfiltered_html'] = $unfiltered;
-			update_option( $key, $roles );
-			wp_roles()->for_site();
+		foreach ( $cases as $name => $roles ) {
 			wp_set_current_user( 0 );
 			$this->login_as( 'editor' );
 			$post_id = $this->create_pattern( array( 'post_author' => $author ) );
@@ -1296,23 +1432,92 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 			$loaded  = wp_roles();
 			$memory  = $loaded->get_role( 'editor' )->capabilities;
 
-			$roles['editor']['capabilities'][ $cap ] = $value;
-			$result                                  = $this->update_with_change(
+			$result = $this->update_with_change(
 				$post_id,
 				function () use ( $key, $roles ) {
 					$this->write_option( $key, $roles );
 				}
 			);
+			$this->write_option( $key, $original );
+			wp_cache_delete( 'alloptions', 'options' );
 			clean_post_cache( $post_id );
 
-			$this->assertSame( $expected, $this->error_code( $result ), $name );
+			$this->assertSame( 'vk_ai_connector_core_pattern_not_editable', $this->error_code( $result ), $name );
 			$this->assertSame( $before, get_post( $post_id )->post_content, $name );
 			// 読み込み済みのロールは変えない.
 			$this->assertSame( $loaded, wp_roles(), $name );
 			$this->assertSame( $memory, wp_roles()->get_role( 'editor' )->capabilities, $name );
 		}
-		update_option( $key, $original );
-		wp_roles()->for_site();
+	}
+
+	/**
+	 * ロール定義を DB から読まない構成（$wp_user_roles）でも、読み込み済みの定義で判定する.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_with_global_roles() {
+		$loaded   = wp_roles();
+		$previous = isset( $GLOBALS['wp_user_roles'] ) ? $GLOBALS['wp_user_roles'] : null;
+
+		$GLOBALS['wp_user_roles'] = $loaded->roles;
+		$GLOBALS['wp_roles']      = new WP_Roles();
+		try {
+			$this->assertFalse( wp_roles()->use_db );
+			$this->login_as( 'editor' );
+			$this->assertNotWPError( $this->rewrite( $this->create_pattern() ) );
+		} finally {
+			$GLOBALS['wp_user_roles'] = $previous;
+			$GLOBALS['wp_roles']      = $loaded;
+		}
+	}
+
+	/**
+	 * 保存の直前に unfiltered_html が無ければ、KSES の登録状態によらず無害化して保存する.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_sanitizes_without_unfiltered_html() {
+		global $wpdb;
+		$key     = $wpdb->get_blog_prefix() . 'user_roles';
+		$content = '<!-- wp:paragraph {"className":"a<b","metadata":{"name":"x -- y"}} --><p class="a" style="color:red;position:fixed">a < b & c &amp; <a href="javascript:x()">d</a></p><!-- /wp:paragraph -->'
+			. '<!-- wp:html --><script>alert(1)</script><iframe src="https://example.com/"></iframe><!-- /wp:html -->';
+		// 説明 => 接続するロール・KSES の登録・途中でロールの unfiltered_html を外すか.
+		$cases = array(
+			'標準の KSES が登録済み' => array( 'author', true, false ),
+			'KSES が未登録'      => array( 'author', false, false ),
+		);
+		// マルチサイトの unfiltered_html は、ロールではなく特権管理者かどうかで決まる.
+		if ( ! is_multisite() ) {
+			$cases['途中で権限が無くなった'] = array( 'editor', false, true );
+		}
+		foreach ( $cases as $name => list( $role, $registered, $remove ) ) {
+			wp_set_current_user( 0 );
+			$user_id  = $this->login_as( $role );
+			$post_id  = $this->create_pattern( array( 'post_author' => $user_id ) );
+			$original = get_option( $key );
+			if ( ! $registered ) {
+				kses_remove_filters();
+			}
+			$this->assertSame( $registered, (bool) has_filter( 'content_save_pre', 'wp_filter_post_kses' ), $name );
+
+			$result = $this->update_with_change(
+				$post_id,
+				function () use ( $key, $original, $remove ) {
+					if ( $remove ) {
+						unset( $original['editor']['capabilities']['unfiltered_html'] );
+						$this->write_option( $key, $original );
+					}
+				},
+				$content
+			);
+			$this->write_option( $key, $original );
+			wp_cache_delete( 'alloptions', 'options' );
+			kses_init();
+
+			$this->assertNotWPError( $result, $name );
+			$this->assertSame( wp_kses_post( $content ), get_post( $post_id )->post_content, $name );
+			$this->assertStringNotContainsString( '<script', get_post( $post_id )->post_content, $name );
+		}
 	}
 
 	/**
@@ -1409,9 +1614,11 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 						'site_id'  => get_current_network_id(),
 					)
 				);
-			}
+			},
+			'<iframe src="https://example.com/"></iframe>'
 		);
-		$this->assertSame( 'vk_ai_connector_core_pattern_changed', $this->error_code( $result ) );
+		$this->assertNotWPError( $result );
+		$this->assertStringNotContainsString( '<iframe', get_post( $post_id )->post_content );
 	}
 
 	/**

@@ -47,6 +47,13 @@ class PatternAbilities {
 	private const LIST_BATCH = 100;
 
 	/**
+	 * このリクエストが持っている、パターンの排他の名前.
+	 *
+	 * @var array<string, true>
+	 */
+	private static $held_locks = array();
+
+	/**
 	 * 一覧・取得・書き換えの 3 つの道具を登録する.
 	 *
 	 * @return void
@@ -331,19 +338,92 @@ class PatternAbilities {
 	}
 
 	/**
-	 * パターンの本文だけを書き換える。書き換える前の内容は履歴に残す.
+	 * パターンの本文だけを書き換える。同じパターンの書き換えは、同時に 1 件だけ行う.
 	 *
 	 * @param array<string, mixed> $input id と content を含む入力.
 	 * @return array<string, mixed>|\WP_Error 保存後の内容.
 	 */
 	public static function update_pattern( $input ) {
-		$post = self::get_editable_pattern( isset( $input['id'] ) ? (int) $input['id'] : 0 );
+		$post_id = isset( $input['id'] ) ? (int) $input['id'] : 0;
+		$lock    = self::acquire_lock( $post_id );
+		if ( false === $lock ) {
+			return AbilityCategory::vk_ai_connector_core_error(
+				'pattern_locked',
+				sprintf(
+					/* translators: %d: pattern ID. */
+					__( 'The pattern %d is being rewritten by another request, so it was not rewritten. Call get-pattern to read it again, then retry.', 'vk-ai-connector-core' ),
+					$post_id
+				),
+				409
+			);
+		}
+		try {
+			// 排他を取る前に読み込んだ値は使わない.
+			self::forget_cached_values( $post_id, get_current_user_id() );
+			return self::rewrite_pattern( $post_id, $input );
+		} finally {
+			self::release_lock( $lock );
+		}
+	}
+
+	/**
+	 * サイトとパターンごとの排他を、待たずに取る.
+	 *
+	 * MySQL の名前つきロックを使う。解放されないまま処理が終わっても、DB の接続が閉じると外れる.
+	 *
+	 * @param int $post_id パターンの ID.
+	 * @return string|false 取れたら排他の名前。別の処理が持っていれば false。DB が名前つきロックを扱えなければ空文字列.
+	 */
+	private static function acquire_lock( $post_id ) {
+		global $wpdb;
+		// ロック名は DB サーバー全体で共有され 64 文字までのため、DB・テーブル・ID をハッシュにする.
+		$name = 'vkac_' . md5( $wpdb->dbname . ':' . $wpdb->posts . ':' . $post_id );
+		// 同じ接続は同じ名前を重ねて取れるため、このリクエスト内の分は別に確かめる.
+		if ( isset( self::$held_locks[ $name ] ) ) {
+			return false;
+		}
+		$suppress = $wpdb->suppress_errors();
+		$result   = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, 0 )', $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- 排他はキャッシュできない.
+		$wpdb->suppress_errors( $suppress );
+		if ( '0' === (string) $result ) {
+			return false;
+		}
+		// 失敗した場合は、書き換えを止めずに排他なしで進む.
+		if ( '1' !== (string) $result ) {
+			return '';
+		}
+		self::$held_locks[ $name ] = true;
+		return $name;
+	}
+
+	/**
+	 * 取った排他を解放する.
+	 *
+	 * @param string $name acquire_lock() の戻り値.
+	 * @return void
+	 */
+	private static function release_lock( $name ) {
+		global $wpdb;
+		if ( '' === $name ) {
+			return;
+		}
+		unset( self::$held_locks[ $name ] );
+		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK( %s )', $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- 排他はキャッシュできない.
+	}
+
+	/**
+	 * 排他の中で、権限と許可を確かめて本文を書き換える。書き換える前の内容は履歴に残す.
+	 *
+	 * @param int                  $post_id パターンの ID.
+	 * @param array<string, mixed> $input   道具の入力.
+	 * @return array<string, mixed>|\WP_Error 保存後の内容.
+	 */
+	private static function rewrite_pattern( $post_id, $input ) {
+		$post = self::get_editable_pattern( $post_id );
 		if ( is_wp_error( $post ) ) {
 			return $post;
 		}
 		$synced = self::is_synced( $post->ID );
-		// 保存時の HTML の無害化は、この時点の権限で設定されている.
-		$unfiltered = current_user_can( 'unfiltered_html' );
 
 		// 参照を含めた AI の許可を、履歴を作る前に確かめる.
 		$allowed = AiPermissions::check_items( get_current_user_id(), AiPermissions::items_for_ability( self::UPDATE_ABILITY, $input ) );
@@ -367,11 +447,14 @@ class PatternAbilities {
 			if ( is_wp_error( $preserved ) ) {
 				return $preserved;
 			}
-			$current = self::recheck_before_save( $post, $synced, $unfiltered, $input );
+			$user    = null;
+			$current = self::recheck_before_save( $post, $synced, $input, $user );
 			if ( is_wp_error( $current ) ) {
 				return $current;
 			}
-			$result = self::save_content( $current, $input['content'] );
+			// 保存時の KSES はリクエスト開始時の権限で登録されるため、読み直した権限に無ければここでも無害化する.
+			$content = $user->has_cap( 'unfiltered_html' ) ? $input['content'] : wp_kses_post( $input['content'] );
+			$result  = self::save_content( $current, $content );
 			if ( is_wp_error( $result ) ) {
 				return $result;
 			}
@@ -528,28 +611,33 @@ class PatternAbilities {
 	/**
 	 * 保存の直前に、パターンを読み直して編集の可否と AI の許可を確かめ直す.
 	 *
-	 * @param \WP_Post             $before     最初に読んだパターン.
-	 * @param bool                 $synced     最初に読んだ同期の有無.
-	 * @param bool                 $unfiltered 最初に確かめた unfiltered_html の有無.
-	 * @param array<string, mixed> $input      道具の入力.
-	 * @return \WP_Post|\WP_Error 読み直したパターン。状態・同期の設定・本文・unfiltered_html の有無が変わっていた場合や、許可が無い場合はエラー.
+	 * @param \WP_Post             $before 最初に読んだパターン.
+	 * @param bool                 $synced 最初に読んだ同期の有無.
+	 * @param array<string, mixed> $input  道具の入力.
+	 * @param \WP_User|null        $user   読み直した接続ユーザーを受け取る.
+	 * @return \WP_Post|\WP_Error 読み直したパターン。状態・同期の設定・本文が変わっていた場合や、許可が無い場合はエラー.
 	 */
-	private static function recheck_before_save( $before, $synced, $unfiltered, $input ) {
+	private static function recheck_before_save( $before, $synced, $input, &$user ) {
 		$user_id = get_current_user_id();
 		self::forget_cached_values( $before->ID, $user_id );
 
 		$post = get_post( $before->ID );
 		if ( ! $post || $post->post_status !== $before->post_status || self::is_synced( $post->ID ) !== $synced || $post->post_content !== $before->post_content ) {
-			return self::get_changed_error( $before->ID );
+			return AbilityCategory::vk_ai_connector_core_error(
+				'pattern_changed',
+				sprintf(
+					/* translators: %d: pattern ID. */
+					__( 'The pattern %d was changed while it was being rewritten, so it was not rewritten. Call get-pattern to read it again, then retry.', 'vk-ai-connector-core' ),
+					$before->ID
+				),
+				409
+			);
 		}
 		// 現在のユーザーのオブジェクトはリクエスト開始時の権限を持つため、作り直して判定する.
 		$user     = self::get_reloaded_user( $user_id );
 		$editable = self::get_editable_pattern( $post->ID, $user );
 		if ( is_wp_error( $editable ) ) {
 			return $editable;
-		}
-		if ( $user->has_cap( 'unfiltered_html' ) !== $unfiltered ) {
-			return self::get_changed_error( $before->ID );
 		}
 		$allowed = AiPermissions::check_items( $user_id, AiPermissions::items_for_ability( self::UPDATE_ABILITY, $input ) );
 		return true === $allowed ? $editable : $allowed;
@@ -596,30 +684,17 @@ class PatternAbilities {
 		// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited -- 本体の WP_User は wp_roles() から権限を作るため、一時的に差し替える.
 		$GLOBALS['wp_roles'] = clone $loaded_roles;
 		try {
+			// 保存値が空だと本体は一覧を作り直さないため、DB から読む構成では先に空にする.
+			if ( $GLOBALS['wp_roles']->use_db ) {
+				$GLOBALS['wp_roles']->role_objects = array();
+				$GLOBALS['wp_roles']->role_names   = array();
+			}
 			$GLOBALS['wp_roles']->for_site();
 			return new \WP_User( $user_id );
 		} finally {
 			$GLOBALS['wp_roles'] = $loaded_roles;
 		}
 		// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
-	}
-
-	/**
-	 * 書き換えの途中で変更があった場合のエラーを返す.
-	 *
-	 * @param int $post_id パターンの ID.
-	 * @return \WP_Error エラー.
-	 */
-	private static function get_changed_error( $post_id ) {
-		return AbilityCategory::vk_ai_connector_core_error(
-			'pattern_changed',
-			sprintf(
-				/* translators: %d: pattern ID. */
-				__( 'The pattern %d was changed while it was being rewritten, so it was not rewritten. Call get-pattern to read it again, then retry.', 'vk-ai-connector-core' ),
-				$post_id
-			),
-			409
-		);
 	}
 
 	/**

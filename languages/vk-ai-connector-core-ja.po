@@ -1098,3 +1098,6 @@ msgstr "パターン %d の今の内容を履歴に保存できなかったた�
 
 msgid "The pattern %d was changed while it was being rewritten, so it was not rewritten. Call get-pattern to read it again, then retry."
 msgstr "書き換えの途中でパターン %d が変更されたため、書き換えていません。get-pattern で読み直してから、もう一度実行してください。"
+
+msgid "The pattern %d is being rewritten by another request, so it was not rewritten. Call get-pattern to read it again, then retry."
+msgstr "ID %d のパターンは別の処理が書き換えている途中のため、書き換えませんでした。get-pattern で読み直してから、もう一度実行してください。"
