@@ -763,6 +763,83 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * 関数 \VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_connections_page() のテスト（「プラグイン」がどのアプリのメニューかの表記）.
+	 *
+	 * @return void
+	 */
+	public function test_vk_ai_connector_core_render_connections_page() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		// 言語ごとの、出るはずの文と出てはいけない文.
+		$test_cases = array(
+			array(
+				'test_condition_name' => '英語では ChatGPT・Claude のメニューだと分かる文になる',
+				'locale'              => 'en_US',
+				'expected'            => array(
+					'Open "Plugins" in the left menu of ChatGPT, choose',
+					'Personal account: Open "Plugins" in the left menu of Claude, choose',
+					'use "Plugins > the added connector > Permissions" in Claude.',
+				),
+				'unexpected'          => array(
+					'in the left menu, choose',
+					'"Plugins > the added connector > Permissions". On a team account',
+				),
+			),
+			array(
+				'test_condition_name' => '日本語でも ChatGPT・Claude のメニューだと分かる訳になる',
+				'locale'              => 'ja',
+				'expected'            => array(
+					'ChatGPT の左メニューの「プラグイン」を開き、「追加 > カスタム MCP サーバーを追加」',
+					'個人のアカウント: Claude の左メニューの「プラグイン」を開き、',
+					'個人のアカウントは Claude の「プラグイン > 追加したコネクタ > 権限」',
+				),
+				'unexpected'          => array(
+					'左のメニューの「プラグイン」',
+					'個人のアカウント: 左メニューの「プラグイン」',
+					'個人のアカウントは「プラグイン > ',
+					// 訳が引けず英語のまま出ていないこと.
+					'Open "Plugins"',
+					'use "Plugins > ',
+				),
+			),
+		);
+
+		foreach ( $test_cases as $case ) {
+			$locale        = $case['locale'];
+			$locale_filter = static function () use ( $locale ) {
+				return $locale;
+			};
+			add_filter( 'locale', $locale_filter );
+			unload_textdomain( 'vk-ai-connector-core' );
+			if ( 'ja' === $locale ) {
+				load_textdomain( 'vk-ai-connector-core', \VektorInc\AiConnectorCore\Core::root_path() . 'languages/vk-ai-connector-core-ja.mo' );
+			}
+
+			// 画面の出力を取り、出力バッファと言語の切り替えは必ず戻す.
+			$buffer_level = ob_get_level();
+			try {
+				ob_start();
+				\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_connections_page();
+				$html = ob_get_clean();
+			} finally {
+				// 描画が例外で止まると出力バッファが残り、後続テストの出力に混ざるため閉じる.
+				while ( ob_get_level() > $buffer_level ) {
+					ob_end_clean();
+				}
+				remove_filter( 'locale', $locale_filter );
+				unload_textdomain( 'vk-ai-connector-core' );
+			}
+
+			foreach ( $case['expected'] as $expected ) {
+				$this->assertStringContainsString( esc_html( $expected ), $html, $case['test_condition_name'] );
+			}
+			foreach ( $case['unexpected'] as $unexpected ) {
+				$this->assertStringNotContainsString( esc_html( $unexpected ), $html, $case['test_condition_name'] );
+			}
+		}
+	}
+
+	/**
 	 * 関数 \VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_connections_page() のテスト（管理者が他人の分を見る）.
 	 *
 	 * @return void
