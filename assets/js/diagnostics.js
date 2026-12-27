@@ -241,7 +241,7 @@
 		if ( 'warning' !== result.status || authorizationDelivered ) {
 			return;
 		}
-		var notice = createElement( 'div', 'notice inline notice-warning' );
+		var notice = createElement( 'div', 'notice inline notice-warning vk-ai-connector-core-authorization-notice' );
 		notice.appendChild( createElement( 'p', '', result.message ) );
 		var action = createElement( 'p' );
 		appendAction( action, result.action, result.link );

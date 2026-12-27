@@ -65,6 +65,8 @@ test('自動の確認は 2 つだけを送り、warning のときは文字とし
 	assert.equal(page.probed(), 2);
 	assert.deepEqual(page.posted, [{path: '/authorization', ids: ['endpoint_anonymous', 'endpoint_token']}]);
 	const notice = findByClass(page.slot, 'notice-warning');
+	// 段落の間を詰める CSS は、このクラスに当てている。
+	assert.ok(notice.className.split(' ').includes('vk-ai-connector-core-authorization-notice'));
 	assert.equal(notice.children[0].textContent, '<b>not reaching</b>');
 	assert.equal(notice.children[1].textContent, 'Open Permalink Settings.');
 	assert.ok(findByClass(page.slot, 'vk-ai-connector-core-warnings'));

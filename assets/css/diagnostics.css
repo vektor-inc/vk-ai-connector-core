@@ -2,6 +2,20 @@
    「設定 > VK AI Connector」画面: 接続の診断
    ========================================================================== */
 
+/* 画面上部の自動の警告
+   ========================================================================== */
+
+/* 2 つの段落の間を、左の内側の余白（12px、782px 以下は 10px）以下、行間より広くする。WordPress の版で段落の margin・padding が違うので、両方を指定する */
+.vk-ai-connector-core-authorization-notice p:first-child {
+	margin-bottom: 0;
+	padding-bottom: 0;
+}
+
+.vk-ai-connector-core-authorization-notice p + p {
+	margin-top: 3px;
+	padding-top: 0;
+}
+
 /* 診断の操作
    ========================================================================== */
 
