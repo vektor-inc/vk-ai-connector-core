@@ -1584,4 +1584,232 @@ class DiagnosticsTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'border-top', $css, '項目の要素に枠を付けない' );
 		$this->assertStringNotContainsString( 'max-height', $css, 'コピー欄の高さに上限を付けない' );
 	}
+
+	/**
+	 * 関数 \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsRest::vk_ai_connector_core_handle_diagnostics_authorization() のテスト（権限・判定・前回の結果を保存しないこと）.
+	 *
+	 * @return void
+	 */
+	public function test_vk_ai_connector_core_handle_diagnostics_authorization() {
+		update_option( 'permalink_structure', '/%postname%/' );
+
+		// ルートを登録した REST サーバーを用意し、保存済みの前回の結果を置く.
+		$server = rest_get_server();
+		do_action( 'rest_api_init' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress 本体のフック.
+		$option = \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsRest::VK_AI_CONNECTOR_CORE_DIAGNOSTICS_OPTION;
+		$last   = array(
+			'items' => array( \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsChecks::vk_ai_connector_core_build_diagnostic_result( 'https', 'ok' ) ),
+			'time'  => 1700000000,
+		);
+		update_option( $option, $last );
+
+		$both = static function ( $anonymous, $token ) {
+			return array(
+				'endpoint_anonymous' => $anonymous,
+				'endpoint_token'     => $token,
+			);
+		};
+
+		// テストの配列.
+		$test_cases = array(
+			array(
+				'test_condition_name' => 'トークンを付けても bearer のまま => warning',
+				'role'                => 'administrator',
+				'observations'        => $both( $this->observation_bearer(), $this->observation_bearer() ),
+				'expected_code'       => 200,
+				'expected_status'     => 'warning',
+			),
+			array(
+				'test_condition_name' => 'invalid_token が返る => ok',
+				'role'                => 'administrator',
+				'observations'        => $both( $this->observation_bearer(), $this->observation_invalid_token() ),
+				'expected_code'       => 200,
+				'expected_status'     => 'ok',
+			),
+			array(
+				'test_condition_name' => '通信の失敗 => unknown',
+				'role'                => 'administrator',
+				'observations'        => $both( array( 'failed' => true ), array( 'failed' => true ) ),
+				'expected_code'       => 200,
+				'expected_status'     => 'unknown',
+			),
+			array(
+				'test_condition_name' => '別のアドレスで送らなかった => unknown',
+				'role'                => 'administrator',
+				'observations'        => $both( array( 'cross_origin' => true ), array( 'cross_origin' => true ) ),
+				'expected_code'       => 200,
+				'expected_status'     => 'unknown',
+			),
+			array(
+				'test_condition_name' => '観測結果が空 => unknown',
+				'role'                => 'administrator',
+				'observations'        => array(),
+				'expected_code'       => 200,
+				'expected_status'     => 'unknown',
+			),
+			array(
+				'test_condition_name' => '編集者 => 403',
+				'role'                => 'editor',
+				'observations'        => $both( $this->observation_bearer(), $this->observation_bearer() ),
+				'expected_code'       => 403,
+				'expected_status'     => null,
+			),
+			array(
+				'test_condition_name' => 'ログインしていない => 401',
+				'role'                => '',
+				'observations'        => $both( $this->observation_bearer(), $this->observation_bearer() ),
+				'expected_code'       => 401,
+				'expected_status'     => null,
+			),
+		);
+
+		foreach ( $test_cases as $case ) {
+			wp_set_current_user( '' === $case['role'] ? 0 : self::factory()->user->create( array( 'role' => $case['role'] ) ) );
+
+			$request = new WP_REST_Request( 'POST', '/vk-ai-connector-core/v1/diagnostics/authorization' );
+			$request->set_header( 'Content-Type', 'application/json' );
+			$request->set_body( wp_json_encode( array( 'observations' => (object) $case['observations'] ) ) );
+			$response = $server->dispatch( $request );
+			$data     = $response->get_data();
+
+			$this->assertSame( $case['expected_code'], $response->get_status(), $case['test_condition_name'] );
+			if ( 200 === $case['expected_code'] ) {
+				$this->assertSame( $case['expected_status'], $data['status'], $case['test_condition_name'] );
+				// 画面に出す文は warning のときだけ返す.
+				$this->assertSame( 'warning' === $case['expected_status'], isset( $data['message'] ), $case['test_condition_name'] );
+			}
+			if ( 'warning' === $case['expected_status'] ) {
+				$this->assertStringContainsString( 'is not reaching WordPress', $data['message'] );
+				$this->assertStringContainsString( 'AI will fail to connect', $data['message'] );
+				$this->assertStringContainsString( '{link}', $data['action'] );
+				$this->assertStringContainsString( 'options-permalink.php', $data['link']['url'] );
+			}
+			$this->assertSame( $last, get_option( $option ), $case['test_condition_name'] . '（前回の結果は変わらない）' );
+		}
+	}
+
+	/**
+	 * 関数 \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsSection::vk_ai_connector_core_should_auto_check_authorization() のテスト.
+	 *
+	 * @return void
+	 */
+	public function test_vk_ai_connector_core_should_auto_check_authorization() {
+		foreach ( $this->auto_check_cases() as $case ) {
+			update_option( 'permalink_structure', $case['permalink'] );
+			wp_set_current_user( self::factory()->user->create( array( 'role' => $case['role'] ) ) );
+			$this->assertSame( $case['expected'], \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsSection::vk_ai_connector_core_should_auto_check_authorization(), $case['test_condition_name'] );
+		}
+	}
+
+	/**
+	 * 関数 \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsSection::vk_ai_connector_core_render_authorization_warning_slot() のテスト.
+	 *
+	 * @return void
+	 */
+	public function test_vk_ai_connector_core_render_authorization_warning_slot() {
+		foreach ( $this->auto_check_cases() as $case ) {
+			update_option( 'permalink_structure', $case['permalink'] );
+			wp_set_current_user( self::factory()->user->create( array( 'role' => $case['role'] ) ) );
+
+			foreach ( array( true, false ) as $with_link ) {
+				ob_start();
+				\VektorInc\AiConnectorCore\Diagnostics\DiagnosticsSection::vk_ai_connector_core_render_authorization_warning_slot( $with_link );
+				$html = ob_get_clean();
+
+				$has_slot      = false !== strpos( $html, 'id="vk-ai-connector-core-authorization-warning" role="alert"' );
+				$has_template  = false !== strpos( $html, '<template>' );
+				$want_template = $case['expected'] && $with_link;
+				$this->assertSame( $case['expected'], $has_slot, $case['test_condition_name'] );
+				$this->assertSame( $want_template, $has_template, $case['test_condition_name'] );
+				if ( ! $case['expected'] ) {
+					$this->assertSame( '', $html, $case['test_condition_name'] );
+				}
+			}
+		}
+	}
+
+	/**
+	 * 関数 \VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_connections_page() のテスト（警告の領域の位置）.
+	 *
+	 * @return void
+	 */
+	public function test_vk_ai_connector_core_render_connections_page() {
+		foreach ( $this->auto_check_cases() as $case ) {
+			// 編集者は画面そのものを開けないため、対象外.
+			if ( 'administrator' !== $case['role'] ) {
+				continue;
+			}
+			update_option( 'permalink_structure', $case['permalink'] );
+			wp_set_current_user( self::factory()->user->create( array( 'role' => $case['role'] ) ) );
+
+			ob_start();
+			\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_connections_page();
+			$html = ob_get_clean();
+
+			$slot = strpos( $html, 'id="vk-ai-connector-core-authorization-warning"' );
+			$this->assertSame( $case['expected'], false !== $slot, $case['test_condition_name'] );
+			if ( $case['expected'] ) {
+				$this->assertGreaterThan( strpos( $html, '</h1>' ), $slot, $case['test_condition_name'] );
+				$this->assertLessThan( strpos( $html, '<h2' ), $slot, $case['test_condition_name'] );
+			}
+		}
+	}
+
+	/**
+	 * 関数 \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsSection::vk_ai_connector_core_enqueue_diagnostics_assets() のテスト（自動の確認の送り先）.
+	 *
+	 * @return void
+	 */
+	public function test_vk_ai_connector_core_enqueue_diagnostics_assets() {
+		$hook = 'settings_page_' . \VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_get_connections_page_slug();
+
+		foreach ( $this->auto_check_cases() as $case ) {
+			update_option( 'permalink_structure', $case['permalink'] );
+			wp_set_current_user( self::factory()->user->create( array( 'role' => $case['role'] ) ) );
+			wp_dequeue_script( 'vk-ai-connector-core-diagnostics' );
+			wp_deregister_script( 'vk-ai-connector-core-diagnostics' );
+
+			\VektorInc\AiConnectorCore\Diagnostics\DiagnosticsSection::vk_ai_connector_core_enqueue_diagnostics_assets( $hook );
+			$localized = (string) wp_scripts()->get_data( 'vk-ai-connector-core-diagnostics', 'data' );
+
+			// 権限が無ければ、スクリプトもデータも出ない.
+			$this->assertSame( 'administrator' === $case['role'], '' !== $localized, $case['test_condition_name'] );
+			$has_url = false !== strpos( str_replace( '\/', '/', $localized ), 'diagnostics/authorization' );
+			$this->assertSame( $case['expected'], $has_url, $case['test_condition_name'] );
+		}
+	}
+
+	/**
+	 * 自動の確認をするかどうかの条件と期待値の一覧を返す.
+	 *
+	 * @return array[] テストの配列.
+	 */
+	private function auto_check_cases() {
+		return array(
+			array(
+				'test_condition_name' => '管理者・投稿名のパーマリンク => する',
+				'role'                => 'administrator',
+				'permalink'           => '/%postname%/',
+				'expected'            => true,
+			),
+			array(
+				'test_condition_name' => '管理者・日付のパーマリンク => する',
+				'role'                => 'administrator',
+				'permalink'           => '/%year%/%postname%/',
+				'expected'            => true,
+			),
+			array(
+				'test_condition_name' => '管理者・基本のパーマリンク => しない',
+				'role'                => 'administrator',
+				'permalink'           => '',
+				'expected'            => false,
+			),
+			array(
+				'test_condition_name' => '編集者 => しない',
+				'role'                => 'editor',
+				'permalink'           => '/%postname%/',
+				'expected'            => false,
+			),
+		);
+	}
 }
