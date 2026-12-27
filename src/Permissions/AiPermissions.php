@@ -407,11 +407,14 @@ class AiPermissions {
 	 * パターンの書き換えは、下書き・レビュー待ちと、同期しておらず直接の参照も無いものは 1 項目。
 	 * それ以外は、パターンと公開中の記事の 2 項目が必要。
 	 *
-	 * @param string               $name  道具名.
-	 * @param array<string, mixed> $input 入力.
+	 * 現在のユーザーが両方の項目を任せている場合は、参照を調べずに 2 項目を返す。
+	 *
+	 * @param string               $name             道具名.
+	 * @param array<string, mixed> $input            入力.
+	 * @param bool                 $check_references 参照を調べるか。false なら、参照で変わる分を含めない.
 	 * @return string[] 項目キー。読み取りは空の配列、未知の道具は空文字 1 件。
 	 */
-	public static function items_for_ability( $name, $input ) {
+	public static function items_for_ability( $name, $input, $check_references = true ) {
 		$item = self::item_for_ability( $name, $input );
 		if ( null === $item ) {
 			return array();
@@ -421,9 +424,24 @@ class AiPermissions {
 		}
 
 		// 対象が分からない場合は、2 項目を必要とする側に倒す.
-		$post      = get_post( isset( $input['id'] ) ? (int) $input['id'] : 0 );
-		$needs_one = $post && ( in_array( $post->post_status, array( 'draft', 'pending' ), true ) || ( ! PatternAbilities::is_synced( $post->ID ) && ! PatternReferences::exists( $post->ID ) ) );
-		return $needs_one ? array( $item ) : array( $item, 'live' );
+		$post = get_post( isset( $input['id'] ) ? (int) $input['id'] : 0 );
+		$both = array( $item, 'live' );
+		if ( ! $post ) {
+			return $both;
+		}
+		if ( in_array( $post->post_status, array( 'draft', 'pending' ), true ) ) {
+			return array( $item );
+		}
+		if ( PatternAbilities::is_synced( $post->ID ) ) {
+			return $both;
+		}
+
+		// 両方を任せていれば、参照の有無で可否は変わらない.
+		$user_id = get_current_user_id();
+		if ( self::allows( $user_id, $item ) && self::allows( $user_id, 'live' ) ) {
+			return $both;
+		}
+		return $check_references && PatternReferences::exists( $post->ID ) ? $both : array( $item );
 	}
 
 	/**

@@ -343,7 +343,7 @@ class PatternAbilities {
 		}
 		$synced = self::is_synced( $post->ID );
 
-		// 道具の権限チェックを通らずに呼ばれた場合に備え、AI の許可も確かめ直す.
+		// 参照を含めた AI の許可を、履歴を作る前に確かめる.
 		$allowed = AiPermissions::check_items( get_current_user_id(), AiPermissions::items_for_ability( self::UPDATE_ABILITY, $input ) );
 		if ( true !== $allowed ) {
 			return $allowed;
@@ -358,10 +358,12 @@ class PatternAbilities {
 		// 履歴の保存から本文の保存までの間だけ、履歴の内容と削除の順番を調整する.
 		$keep_revision_values = self::get_revision_values_filter( $post->ID );
 		$keep_previous        = self::get_revision_pruning_filter( $post );
+		$created_id           = 0;
+		$keep_created         = false;
 		add_filter( 'wp_insert_post_data', $keep_revision_values, PHP_INT_MAX );
 		add_filter( 'wp_save_post_revision_revisions_before_deletion', $keep_previous, PHP_INT_MAX, 2 );
 		try {
-			$preserved = self::preserve_content( $post );
+			$preserved = self::preserve_content( $post, $created_id );
 			if ( is_wp_error( $preserved ) ) {
 				return $preserved;
 			}
@@ -369,13 +371,22 @@ class PatternAbilities {
 			if ( is_wp_error( $current ) ) {
 				return $current;
 			}
-			$result = self::save_content( $current, $input['content'] );
+			// 保存の途中で例外が起きた場合は、本文が書き換わっていることがあるため、版を残す.
+			$keep_created = true;
+			$result       = self::save_content( $current, $input['content'] );
 			if ( is_wp_error( $result ) ) {
+				$keep_created = false;
 				return $result;
+			}
+			if ( $created_id ) {
+				self::apply_revision_limit( $post );
 			}
 		} finally {
 			remove_filter( 'wp_insert_post_data', $keep_revision_values, PHP_INT_MAX );
 			remove_filter( 'wp_save_post_revision_revisions_before_deletion', $keep_previous, PHP_INT_MAX );
+			if ( $created_id && ! $keep_created ) {
+				wp_delete_post_revision( $created_id );
+			}
 		}
 
 		return self::format_detail( get_post( $post->ID ) );
@@ -384,24 +395,33 @@ class PatternAbilities {
 	/**
 	 * 今の本文と一致するリビジョンがある状態にする。リビジョンが無効なら何もしない.
 	 *
-	 * @param \WP_Post $post 書き換える前のパターン.
+	 * 保持数を超えた古いリビジョンは、ここでは削除しない.
+	 *
+	 * @param \WP_Post $post       書き換える前のパターン.
+	 * @param int      $created_id 作ったリビジョンの ID を受け取る。作らなければ変えない.
 	 * @return true|\WP_Error 一致するリビジョンがある、またはリビジョンが無効なら true.
 	 */
-	private static function preserve_content( $post ) {
+	private static function preserve_content( $post, &$created_id ) {
 		if ( ! wp_revisions_enabled( $post ) || self::has_revision_of( $post ) ) {
 			return true;
 		}
 
+		$keep_all = static function ( $revisions, $post_id ) use ( $post ) {
+			return (int) $post_id === (int) $post->ID ? array() : $revisions;
+		};
 		// 空白だけが違うリビジョンがあると本体は保存を省くため、差分の確認を外して保存する.
 		add_filter( 'wp_save_post_revision_check_for_changes', '__return_false', PHP_INT_MAX );
+		add_filter( 'wp_save_post_revision_revisions_before_deletion', $keep_all, PHP_INT_MAX, 2 );
 		try {
 			$revision = wp_save_post_revision( $post->ID );
 		} finally {
 			remove_filter( 'wp_save_post_revision_check_for_changes', '__return_false', PHP_INT_MAX );
+			remove_filter( 'wp_save_post_revision_revisions_before_deletion', $keep_all, PHP_INT_MAX );
 		}
 		if ( is_wp_error( $revision ) ) {
 			return $revision;
 		}
+		$created_id = (int) $revision;
 		if ( self::has_revision_of( $post ) ) {
 			return true;
 		}
@@ -488,6 +508,32 @@ class PatternAbilities {
 	}
 
 	/**
+	 * 保持数を超えたリビジョンを、本体と同じ方法で削除する.
+	 *
+	 * 書き換え後のリビジョンが作られない場合にも、保持数を適用するために使う.
+	 *
+	 * @param \WP_Post $post パターン.
+	 * @return void
+	 */
+	private static function apply_revision_limit( $post ) {
+		$keep = wp_revisions_to_keep( $post );
+		if ( $keep < 0 ) {
+			return;
+		}
+		$revisions = wp_get_post_revisions( $post->ID, array( 'order' => 'ASC' ) );
+		$revisions = apply_filters( 'wp_save_post_revision_revisions_before_deletion', $revisions, $post->ID ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- 本体のフック.
+		$excess    = count( $revisions ) - $keep;
+		if ( $excess < 1 ) {
+			return;
+		}
+		foreach ( array_slice( $revisions, 0, $excess ) as $revision ) {
+			if ( false === strpos( $revision->post_name, 'autosave' ) ) {
+				wp_delete_post_revision( $revision->ID );
+			}
+		}
+	}
+
+	/**
 	 * 保存の直前に、パターンを読み直して編集の可否と AI の許可を確かめ直す.
 	 *
 	 * @param \WP_Post             $before 最初に読んだパターン.
@@ -497,8 +543,11 @@ class PatternAbilities {
 	 */
 	private static function recheck_before_save( $before, $synced, $input ) {
 		// 別のリクエストの変更を拾えるように、キャッシュを捨てる.
-		clean_post_cache( $before->ID );
-		wp_cache_delete( get_current_user_id(), 'user_meta' );
+		$user_id = get_current_user_id();
+		wp_cache_delete( $before->ID, 'posts' );
+		wp_cache_delete( $before->ID, 'post_meta' );
+		wp_cache_delete( $user_id, 'users' );
+		wp_cache_delete( $user_id, 'user_meta' );
 
 		$post = get_post( $before->ID );
 		if ( ! $post || $post->post_status !== $before->post_status || self::is_synced( $post->ID ) !== $synced || $post->post_content !== $before->post_content ) {
@@ -512,11 +561,12 @@ class PatternAbilities {
 				409
 			);
 		}
-		$editable = self::get_editable_pattern( $post->ID );
+		// 現在のユーザーのオブジェクトはリクエスト開始時の権限を持つため、作り直して判定する.
+		$editable = self::get_editable_pattern( $post->ID, new \WP_User( $user_id ) );
 		if ( is_wp_error( $editable ) ) {
 			return $editable;
 		}
-		$allowed = AiPermissions::check_items( get_current_user_id(), AiPermissions::items_for_ability( self::UPDATE_ABILITY, $input ) );
+		$allowed = AiPermissions::check_items( $user_id, AiPermissions::items_for_ability( self::UPDATE_ABILITY, $input ) );
 		return true === $allowed ? $editable : $allowed;
 	}
 
@@ -597,12 +647,13 @@ class PatternAbilities {
 	/**
 	 * 現在のユーザーが編集できる、ゴミ箱に無いパターンを返す。自動下書きは扱わない.
 	 *
-	 * @param int $post_id パターンの ID.
+	 * @param int           $post_id パターンの ID.
+	 * @param \WP_User|null $user    権限を確かめるユーザー。省略時は現在のユーザー.
 	 * @return \WP_Post|\WP_Error パターン。無い・別の投稿タイプ・編集できないときは同じ文言のエラー.
 	 */
-	private static function get_editable_pattern( $post_id ) {
+	private static function get_editable_pattern( $post_id, $user = null ) {
 		$post = get_post( $post_id );
-		if ( ! $post || self::POST_TYPE !== $post->post_type || 'auto-draft' === $post->post_status || ! current_user_can( 'edit_post', $post->ID ) ) {
+		if ( ! $post || self::POST_TYPE !== $post->post_type || 'auto-draft' === $post->post_status || ! user_can( $user ? $user : wp_get_current_user(), 'edit_post', $post->ID ) ) {
 			return AbilityCategory::vk_ai_connector_core_error(
 				'pattern_not_editable',
 				sprintf(

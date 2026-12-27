@@ -15,7 +15,8 @@ use VektorInc\AiConnectorCore\Permissions\AiPermissions;
  * 一覧・取得・書き換えの権限、保存内容、許可の組み合わせを検査する.
  */
 class PatternAbilitiesTest extends WP_UnitTestCase {
-	// phpcs:disable WordPress.DB.DirectDatabaseQuery -- 別のリクエストの変更を、キャッシュを消さずに模すため.
+	// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.SlowDBQuery -- 別のリクエストの変更を、キャッシュを消さずに模すため.
+	// phpcs:disable WordPress.WP.AlternativeFunctions -- テスト用のテーマのファイルを一時フォルダーに作るため.
 
 	use VK_AI_Connector_Core_Ability_Test_Helpers;
 
@@ -835,6 +836,235 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * テーマのテンプレートのファイルやフォルダーを読めない場合は、参照ありとする.
+	 *
+	 * @return void
+	 */
+	public function test_references_theme_files() {
+		$id    = $this->create_pattern( array( 'sync' => 'unsynced' ) );
+		$block = '<!-- wp:block {"ref":' . $id . '} /-->';
+		$root  = get_temp_dir() . 'vkac-theme-' . wp_generate_password( 8, false );
+		wp_mkdir_p( $root . '/templates' );
+		wp_mkdir_p( $root . '/parts' );
+		$dir    = $root;
+		$filter = static function () use ( &$dir ) {
+			return $dir;
+		};
+		add_filter( 'stylesheet_directory', $filter );
+		add_filter( 'template_directory', $filter );
+		// 本体の読み込みを通さず、ファイルの直接の確認だけを検査する.
+		add_filter( 'pre_get_block_templates', '__return_empty_array' );
+
+		try {
+			file_put_contents( $root . '/templates/index.html', '' );
+			$this->assertFalse( PatternReferences::exists( $id ), '空のファイルは参照なし' );
+
+			foreach ( array( 'templates', 'parts' ) as $folder ) {
+				$path = $root . '/' . $folder . '/a.html';
+
+				file_put_contents( $path, $block );
+				$this->assertTrue( PatternReferences::exists( $id ), $folder . ' の参照' );
+				unlink( $path );
+
+				symlink( $root . '/missing', $path );
+				$this->assertTrue( PatternReferences::exists( $id ), $folder . ' の読めないファイル' );
+				unlink( $path );
+			}
+
+			$dir = $root . '/missing';
+			$this->assertTrue( PatternReferences::exists( $id ), 'テーマのフォルダーが無い' );
+		} finally {
+			remove_filter( 'stylesheet_directory', $filter );
+			remove_filter( 'template_directory', $filter );
+			remove_filter( 'pre_get_block_templates', '__return_empty_array' );
+			unlink( $root . '/templates/index.html' );
+			rmdir( $root . '/templates' );
+			rmdir( $root . '/parts' );
+			rmdir( $root );
+		}
+	}
+
+	/**
+	 * テンプレートの本文が文字列でない場合と、ウィジェットを読めない場合は、参照ありとする.
+	 *
+	 * @return void
+	 */
+	public function test_references_unreadable() {
+		global $wpdb;
+		$id = $this->create_pattern( array( 'sync' => 'unsynced' ) );
+
+		$template          = new WP_Block_Template();
+		$template->content = false;
+		$filter            = static function () use ( $template ) {
+			return array( $template );
+		};
+		add_filter( 'pre_get_block_templates', $filter );
+		$this->assertTrue( PatternReferences::exists( $id ), 'テンプレートの本文が false' );
+		remove_filter( 'pre_get_block_templates', $filter );
+
+		$break  = static function ( $query ) {
+			return false !== strpos( $query, "option_name = 'widget_block'" ) ? 'SELECT broken FROM' : $query;
+		};
+		$before = $wpdb->suppress_errors( true );
+		add_filter( 'query', $break );
+		try {
+			$this->assertTrue( PatternReferences::exists( $id ), 'ウィジェットの読み取り失敗' );
+		} finally {
+			remove_filter( 'query', $break );
+			$wpdb->suppress_errors( $before );
+		}
+	}
+
+	/**
+	 * ウィジェットは、DB の保存値とフィルターで差し替えた値の両方を調べる.
+	 *
+	 * @return void
+	 */
+	public function test_references_widget_sources() {
+		global $wpdb;
+		$id      = $this->create_pattern( array( 'sync' => 'unsynced' ) );
+		$widgets = array( 2 => array( 'content' => '<!-- wp:block {"ref":' . $id . '} /-->' ) );
+
+		update_option( 'widget_block', array() );
+		get_option( 'widget_block' );
+		$wpdb->update( $wpdb->options, array( 'option_value' => maybe_serialize( $widgets ) ), array( 'option_name' => 'widget_block' ) );
+		$this->assertTrue( PatternReferences::exists( $id ), 'キャッシュより新しい DB の値' );
+
+		$wpdb->update( $wpdb->options, array( 'option_value' => maybe_serialize( array() ) ), array( 'option_name' => 'widget_block' ) );
+		wp_cache_delete( 'widget_block', 'options' );
+		wp_cache_delete( 'alloptions', 'options' );
+		$filter = static function () use ( $widgets ) {
+			return $widgets;
+		};
+		add_filter( 'pre_option_widget_block', $filter );
+		$this->assertTrue( PatternReferences::exists( $id ), 'フィルターで差し替えた値' );
+		remove_filter( 'pre_option_widget_block', $filter );
+		$this->assertFalse( PatternReferences::exists( $id ) );
+	}
+
+	/**
+	 * 参照の調査は、可否が変わる場合だけ行う.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_reference_scan_count() {
+		$user_id = $this->login_as( 'editor' );
+		$count   = 0;
+		$spy     = static function ( $query ) use ( &$count ) {
+			if ( 0 === strpos( $query, 'SELECT ID, post_content' ) ) {
+				++$count;
+			}
+			return $query;
+		};
+		$cases   = array(
+			// 説明 => 任せる項目・状態・同期の保存値・参照・経路・エラー・調査の回数.
+			'両方を任せている・道具'  => array( array( 'update_pattern', 'live' ), 'publish', 'unsynced', false, 'ability', '', 0 ),
+			'両方を任せている・直接'  => array( array( 'update_pattern', 'live' ), 'publish', 'unsynced', false, 'execute', '', 0 ),
+			'片方・参照なし・道具'   => array( array( 'update_pattern' ), 'publish', 'unsynced', false, 'ability', '', 2 ),
+			'片方・参照なし・直接'   => array( array( 'update_pattern' ), 'publish', 'unsynced', false, 'execute', '', 2 ),
+			'片方・参照あり・道具'   => array( array( 'update_pattern' ), 'publish', 'unsynced', true, 'ability', 'vk_ai_connector_core_ai_operation_denied', 1 ),
+			'片方・参照あり・直接'   => array( array( 'update_pattern' ), 'publish', 'unsynced', true, 'execute', 'vk_ai_connector_core_ai_operation_denied', 1 ),
+			'片方・下書き・道具'    => array( array( 'update_pattern' ), 'draft', 'unsynced', false, 'ability', '', 0 ),
+			'片方・同期パターン・道具' => array( array( 'update_pattern' ), 'publish', '', false, 'ability', 'vk_ai_connector_core_ai_operation_denied', 0 ),
+		);
+		foreach ( $cases as $name => list( $allowed, $status, $sync, $referenced, $route, $error, $expected ) ) {
+			AiPermissions::save( $user_id, 'select', $allowed );
+			$post_id = $this->create_pattern(
+				array(
+					'post_status' => $status,
+					'sync'        => $sync,
+				)
+			);
+			if ( $referenced ) {
+				self::factory()->post->create( array( 'post_content' => '<!-- wp:block {"ref":' . $post_id . '} /-->' ) );
+			}
+			$input = array(
+				'id'      => $post_id,
+				'content' => 'after',
+			);
+			$count = 0;
+			add_filter( 'query', $spy );
+			$result = 'ability' === $route ? $this->run_ability( PatternAbilities::UPDATE_ABILITY, $input ) : PatternAbilities::update_pattern( $input );
+			remove_filter( 'query', $spy );
+			$this->assertSame( $error, $this->error_code( $result ), $name );
+			$this->assertSame( $expected, $count, $name );
+		}
+	}
+
+	/**
+	 * 保持数の上限に達した状態で中断・失敗しても、既存のリビジョンがすべて残る.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_abort_keeps_revisions() {
+		global $wpdb;
+		$this->login_as( 'administrator' );
+		foreach ( array( 1, 2 ) as $keep ) {
+			foreach ( array( 'recheck', 'save' ) as $failure ) {
+				$name    = $keep . ' / ' . $failure;
+				$post_id = $this->create_pattern();
+				for ( $i = 0; $i < $keep; $i++ ) {
+					_wp_put_post_revision( array_merge( get_post( $post_id, ARRAY_A ), array( 'post_content' => 'older ' . $i ) ) );
+				}
+				$limit = static function () use ( $keep ) {
+					return $keep;
+				};
+				add_filter( 'wp_wp_block_revisions_to_keep', $limit );
+				$before = wp_list_pluck( wp_get_post_revisions( $post_id ), 'ID' );
+				$this->assertCount( $keep, $before, $name );
+
+				$change = static function () use ( $wpdb, $post_id ) {
+					$wpdb->update( $wpdb->posts, array( 'post_status' => 'draft' ), array( 'ID' => $post_id ) );
+				};
+				$reject = static function ( $maybe_empty, $postarr ) {
+					return 'wp_block' === $postarr['post_type'] ? true : $maybe_empty;
+				};
+				if ( 'recheck' === $failure ) {
+					add_action( '_wp_put_post_revision', $change );
+				} else {
+					add_filter( 'wp_insert_post_empty_content', $reject, 10, 2 );
+				}
+				$result = PatternAbilities::update_pattern(
+					array(
+						'id'      => $post_id,
+						'content' => 'after',
+					)
+				);
+				remove_action( '_wp_put_post_revision', $change );
+				remove_filter( 'wp_insert_post_empty_content', $reject );
+
+				$this->assertWPError( $result, $name );
+				$this->assertSame( array_values( $before ), array_values( wp_list_pluck( wp_get_post_revisions( $post_id ), 'ID' ) ), $name );
+				remove_filter( 'wp_wp_block_revisions_to_keep', $limit );
+			}
+		}
+	}
+
+	/**
+	 * 本文が同じ書き換えで書き換え後のリビジョンが作られなくても、保持数を適用する.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_applies_revision_limit_without_new_revision() {
+		$this->login_as( 'administrator' );
+		$post_id = $this->create_pattern();
+		$content = get_post( $post_id )->post_content;
+		_wp_put_post_revision( array_merge( get_post( $post_id, ARRAY_A ), array( 'post_content' => 'older' ) ) );
+		$limit = static function () {
+			return 1;
+		};
+		add_filter( 'wp_wp_block_revisions_to_keep', $limit );
+		PatternAbilities::update_pattern(
+			array(
+				'id'      => $post_id,
+				'content' => $content,
+			)
+		);
+		$this->assertSame( array( $content ), array_values( wp_list_pluck( wp_get_post_revisions( $post_id ), 'post_content' ) ) );
+		remove_filter( 'wp_wp_block_revisions_to_keep', $limit );
+	}
+
+	/**
 	 * 保存の直前に対象や許可が変わっていれば、書き換えず、並行した変更も取り消さない.
 	 *
 	 * @return void
@@ -846,14 +1076,27 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 		$denied  = 'vk_ai_connector_core_ai_operation_denied';
 		// 説明 => 最初の状態・同期の保存値・途中の変更・エラー.
 		$cases = array(
-			'公開された'    => array( 'draft', '', array( 'post_status' => 'publish' ), $changed ),
-			'ゴミ箱へ移された' => array( 'publish', '', array( 'post_status' => 'trash' ), $changed ),
-			'本文が変わった'  => array( 'publish', '', array( 'post_content' => 'other' ), $changed ),
-			'同期に変わった'  => array( 'publish', 'unsynced', 'sync', $changed ),
-			'参照が増えた'   => array( 'publish', 'unsynced', 'reference', $denied ),
-			'許可が外された'  => array( 'draft', '', 'permission', $denied ),
+			'公開された'         => array( 'draft', '', array( 'post_status' => 'publish' ), $changed ),
+			'ゴミ箱へ移された'      => array( 'publish', '', array( 'post_status' => 'trash' ), $changed ),
+			'本文が変わった'       => array( 'publish', '', array( 'post_content' => 'other' ), $changed ),
+			'同期に変わった'       => array( 'publish', 'unsynced', 'sync', $changed ),
+			'参照が増えた'        => array( 'publish', 'unsynced', 'reference', $denied ),
+			'許可が外された'       => array( 'draft', '', 'permission', $denied ),
+			'編集権限が外された'     => array( 'draft', '', 'role', 'vk_ai_connector_core_pattern_not_editable' ),
+			'ウィジェットに参照が増えた' => array( 'publish', 'unsynced', 'widget', $denied ),
 		);
 		foreach ( $cases as $name => list( $status, $sync, $change, $expected ) ) {
+			// 途中の変更の前に、ユーザーの権限とウィジェットの値を読み込ませておく.
+			wp_update_user(
+				array(
+					'ID'   => $user_id,
+					'role' => 'editor',
+				)
+			);
+			wp_set_current_user( 0 );
+			wp_set_current_user( $user_id );
+			update_option( 'widget_block', array() );
+			get_option( 'widget_block' );
 			AiPermissions::save( $user_id, 'select', array( 'update_pattern' ) );
 			if ( 'publish' === $status && 'unsynced' !== $sync ) {
 				AiPermissions::save( $user_id, 'select', array( 'update_pattern', 'live' ) );
@@ -872,6 +1115,18 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 					self::factory()->post->create( array( 'post_content' => '<!-- wp:block {"ref":' . $post_id . '} /-->' ) );
 				} elseif ( 'permission' === $change ) {
 					AiPermissions::save( $user_id, 'select', array() );
+				} elseif ( 'role' === $change ) {
+					$wpdb->update(
+						$wpdb->usermeta,
+						array( 'meta_value' => maybe_serialize( array( 'subscriber' => true ) ) ),
+						array(
+							'user_id'  => $user_id,
+							'meta_key' => $wpdb->get_blog_prefix() . 'capabilities',
+						)
+					);
+				} elseif ( 'widget' === $change ) {
+					$widgets = array( 2 => array( 'content' => '<!-- wp:block {"ref":' . $post_id . '} /-->' ) );
+					$wpdb->update( $wpdb->options, array( 'option_value' => maybe_serialize( $widgets ) ), array( 'option_name' => 'widget_block' ) );
 				} else {
 					$wpdb->update( $wpdb->posts, $change, array( 'ID' => $post_id ) );
 				}

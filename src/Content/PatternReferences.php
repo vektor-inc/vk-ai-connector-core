@@ -35,11 +35,31 @@ class PatternReferences {
 	/**
 	 * ブロックウィジェットに参照があるかを返す.
 	 *
+	 * キャッシュが古い場合に備えた DB の保存値と、フィルターで差し替える場合に備えた get_option() の値の両方を調べる.
+	 *
 	 * @param int $pattern_id パターンの ID.
-	 * @return bool 参照がある、または保存値が想定外の形なら true.
+	 * @return bool 参照がある、または確かめられないなら true.
 	 */
 	private static function in_widgets( $pattern_id ) {
-		$widgets = get_option( 'widget_block', array() );
+		global $wpdb;
+		$row = $wpdb->get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- キャッシュに頼らず読む.
+			$wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", 'widget_block' )
+		);
+		if ( '' !== $wpdb->last_error ) {
+			return true;
+		}
+		$stored = $row ? maybe_unserialize( $row->option_value ) : array();
+		return self::widgets_reference( $stored, $pattern_id ) || self::widgets_reference( get_option( 'widget_block', array() ), $pattern_id );
+	}
+
+	/**
+	 * ブロックウィジェットの値に参照があるかを返す.
+	 *
+	 * @param mixed $widgets    widget_block の値.
+	 * @param int   $pattern_id パターンの ID.
+	 * @return bool 参照がある、または値が想定外の形なら true.
+	 */
+	private static function widgets_reference( $widgets, $pattern_id ) {
 		if ( ! is_array( $widgets ) ) {
 			return true;
 		}
@@ -79,7 +99,7 @@ class PatternReferences {
 					self::BATCH
 				)
 			);
-			if ( '' !== $wpdb->last_error ) {
+			if ( '' !== $wpdb->last_error || ! is_array( $rows ) ) {
 				return true;
 			}
 			$fetched = count( $rows );
@@ -97,12 +117,56 @@ class PatternReferences {
 	 * テンプレートとテンプレートパーツ（テーマファイルのものを含む）に参照があるかを返す.
 	 *
 	 * @param int $pattern_id パターンの ID.
-	 * @return bool 参照があれば true.
+	 * @return bool 参照がある、または確かめられないなら true.
 	 */
 	private static function in_templates( $pattern_id ) {
+		// 本体は読み込みに失敗したファイルを空の本文にするため、先にファイルを直接調べる.
+		if ( self::in_theme_files( $pattern_id ) ) {
+			return true;
+		}
 		foreach ( array( 'wp_template', 'wp_template_part' ) as $type ) {
 			foreach ( get_block_templates( array(), $type ) as $template ) {
-				if ( self::content_references( (string) $template->content, $pattern_id ) ) {
+				if ( ! is_string( $template->content ) || self::content_references( $template->content, $pattern_id ) ) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * 有効なテーマ（親テーマを含む）のテンプレートのファイルに参照があるかを返す.
+	 *
+	 * @param int $pattern_id パターンの ID.
+	 * @return bool 参照がある、またはフォルダーかファイルを読めないなら true.
+	 */
+	private static function in_theme_files( $pattern_id ) {
+		$themes = array(
+			get_stylesheet() => get_stylesheet_directory(),
+			get_template()   => get_template_directory(),
+		);
+		foreach ( $themes as $theme => $theme_dir ) {
+			if ( ! is_dir( $theme_dir ) || ! is_readable( $theme_dir ) ) {
+				return true;
+			}
+			foreach ( get_block_theme_folders( $theme ) as $folder ) {
+				$dir = $theme_dir . '/' . $folder;
+				if ( ! file_exists( $dir ) ) {
+					continue;
+				}
+				try {
+					$files = new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $dir, \FilesystemIterator::SKIP_DOTS ) );
+					foreach ( $files as $path => $file ) {
+						if ( '.html' !== strtolower( substr( $path, -5 ) ) ) {
+							continue;
+						}
+						$content = is_readable( $path ) ? file_get_contents( $path ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- テーマ内のローカルファイル.
+						if ( false === $content || self::content_references( $content, $pattern_id ) ) {
+							return true;
+						}
+					}
+				} catch ( \UnexpectedValueException $exception ) {
+					// 読めないフォルダーがあると例外になる.
 					return true;
 				}
 			}
