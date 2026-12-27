@@ -27,7 +27,7 @@ class PostTypes {
 	 * AI が扱える投稿タイプの名前の一覧を返す.
 	 *
 	 * 公開されていて、REST に出ていて、本文エディターを使う投稿タイプ（attachment を除く）が対象。
-	 * フィルター vk_ai_connector_core_allowed_post_types で変えられる.
+	 * フィルター vk_ai_connector_core_allowed_post_types で変えられる。ただしパターン（wp_block）は加えられない.
 	 *
 	 * @return string[] 投稿タイプの名前の一覧.
 	 * @internal
@@ -56,8 +56,8 @@ class PostTypes {
 		 */
 		$allowed = apply_filters( 'vk_ai_connector_core_allowed_post_types', $allowed );
 
-		// フィルターの結果から、実在するものだけを残す.
-		return array_values( array_filter( (array) $allowed, 'post_type_exists' ) );
+		// フィルターの結果から、実在するものだけを残す。パターンは専用の道具と許可項目で扱うため除く.
+		return array_values( array_filter( array_diff( (array) $allowed, array( 'wp_block' ) ), 'post_type_exists' ) );
 	}
 
 	/**

@@ -87,7 +87,7 @@ class AiPermissionsTest extends WP_UnitTestCase {
 		$permissions = \VektorInc\AiConnectorCore\Permissions\AiPermissions::class;
 		$user_id     = self::factory()->user->create();
 		$required    = array( 'update_pattern', 'live' );
-		$both        = 'Rewriting a published synced pattern requires both "Rewrite patterns" and "Rewrite published posts".';
+		$both        = 'Rewriting this pattern can affect what is published on the site, so it requires both "Rewrite patterns" and "Rewrite published posts".';
 		$cases       = array(
 			array( array( 'update_pattern' ), 'can enable "Rewrite published posts" under' ),
 			array( array( 'live' ), 'can enable "Rewrite patterns" under' ),

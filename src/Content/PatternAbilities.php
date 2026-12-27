@@ -42,6 +42,11 @@ class PatternAbilities {
 	private const DEFAULT_PER_PAGE = 20;
 
 	/**
+	 * 一覧を作るときに一度に読み込む件数.
+	 */
+	private const LIST_BATCH = 100;
+
+	/**
 	 * 一覧・取得・書き換えの 3 つの道具を登録する.
 	 *
 	 * @return void
@@ -170,7 +175,7 @@ class PatternAbilities {
 						__( 'The title, status and sync setting do not change.', 'vk-ai-connector-core' ),
 						__( 'Changes to a synced pattern appear immediately on every page that uses it.', 'vk-ai-connector-core' ),
 						__( 'If you want to change only one page, do not rewrite the pattern; ask a person first.', 'vk-ai-connector-core' ),
-						__( 'Rewriting a pattern that is not synced does not change the pages where it was already inserted.', 'vk-ai-connector-core' ),
+						__( 'Rewriting a pattern that is not synced does not change pages where its content was inserted as a copy, but pages that still reference it change immediately.', 'vk-ai-connector-core' ),
 						__( 'Do not remove block names (metadata.name), because the content overridden on each page would stop being applied.', 'vk-ai-connector-core' ),
 						__( 'Call get-pattern first to read the current content.', 'vk-ai-connector-core' ),
 					)
@@ -264,26 +269,53 @@ class PatternAbilities {
 		if ( true !== $permission ) {
 			return $permission;
 		}
-		$page     = max( 1, isset( $input['page'] ) ? (int) $input['page'] : 1 );
 		$per_page = min( 100, max( 1, isset( $input['per_page'] ) ? (int) $input['per_page'] : self::DEFAULT_PER_PAGE ) );
 
-		// ゴミ箱と自動下書き以外の全件から、読めるものだけに絞ってからページに分ける（総数を一覧と一致させる）.
-		$posts = get_posts(
-			array(
-				'post_type'      => self::POST_TYPE,
-				'post_status'    => array_values( array_diff( get_post_stati(), array( 'trash', 'auto-draft', 'inherit' ) ) ),
-				'posts_per_page' => -1,
-				'orderby'        => array(
-					'title' => 'ASC',
-					'ID'    => 'ASC',
-				),
-			)
-		);
-		$posts = array_values( array_filter( $posts, array( self::class, 'is_readable' ) ) );
+		// 整数の範囲を超える指定は上限にそろえ、掛け算があふれる場合は範囲外の開始位置にする.
+		$page  = isset( $input['page'] ) ? $input['page'] : 1;
+		$page  = $page >= PHP_INT_MAX ? PHP_INT_MAX : max( 1, (int) $page );
+		$start = $page - 1 > intdiv( PHP_INT_MAX, $per_page ) ? PHP_INT_MAX : ( $page - 1 ) * $per_page;
+
+		// ゴミ箱と自動下書き以外を一定件数ずつ読み、読めるものを数えながら、要求されたページの要約だけを残す.
+		$statuses  = array_values( array_diff( get_post_stati(), array( 'trash', 'auto-draft', 'inherit' ) ) );
+		$summaries = array();
+		$total     = 0;
+		$offset    = 0;
+		do {
+			$posts = get_posts(
+				array(
+					'post_type'              => self::POST_TYPE,
+					'post_status'            => $statuses,
+					'posts_per_page'         => self::LIST_BATCH,
+					'offset'                 => $offset,
+					'update_post_term_cache' => false,
+					'orderby'                => array(
+						'title' => 'ASC',
+						'ID'    => 'ASC',
+					),
+				)
+			);
+			foreach ( $posts as $post ) {
+				if ( ! self::is_readable( $post ) ) {
+					continue;
+				}
+				if ( $total >= $start && $total - $start < $per_page ) {
+					$summaries[] = self::format_summary( $post );
+				}
+				++$total;
+			}
+
+			// 読み終えた分の本文とメタを、オブジェクトキャッシュに溜めない.
+			$ids     = wp_list_pluck( $posts, 'ID' );
+			$fetched = count( $ids );
+			wp_cache_delete_multiple( $ids, 'posts' );
+			wp_cache_delete_multiple( $ids, 'post_meta' );
+			$offset += self::LIST_BATCH;
+		} while ( self::LIST_BATCH === $fetched );
 
 		return array(
-			'patterns' => array_map( array( self::class, 'format_summary' ), array_slice( $posts, ( $page - 1 ) * $per_page, $per_page ) ),
-			'total'    => count( $posts ),
+			'patterns' => $summaries,
+			'total'    => $total,
 		);
 	}
 
@@ -309,8 +341,9 @@ class PatternAbilities {
 		if ( is_wp_error( $post ) ) {
 			return $post;
 		}
+		$synced = self::is_synced( $post->ID );
 
-		// 道具の権限チェックを通らずに呼ばれた場合や、確認後に状態が変わった場合に備え、AI の許可も確かめ直す.
+		// 道具の権限チェックを通らずに呼ばれた場合に備え、AI の許可も確かめ直す.
 		$allowed = AiPermissions::check_items( get_current_user_id(), AiPermissions::items_for_ability( self::UPDATE_ABILITY, $input ) );
 		if ( true !== $allowed ) {
 			return $allowed;
@@ -322,24 +355,209 @@ class PatternAbilities {
 			);
 		}
 
-		// 作ったばかりのパターンには履歴が無いため、上書きの前に今の内容を残す。残せなければ書き換えない.
-		$revision = wp_save_post_revision( $post->ID );
-		if ( is_wp_error( $revision ) ) {
-			return $revision;
-		}
-
-		$result = PostAbilities::vk_ai_connector_core_update_post_keeping_status(
-			array(
-				'ID'           => $post->ID,
-				'post_content' => $input['content'],
-			),
-			$post
-		);
-		if ( is_wp_error( $result ) ) {
-			return $result;
+		// 履歴の保存から本文の保存までの間だけ、履歴の内容と削除の順番を調整する.
+		$keep_revision_values = self::get_revision_values_filter( $post->ID );
+		$keep_previous        = self::get_revision_pruning_filter( $post );
+		add_filter( 'wp_insert_post_data', $keep_revision_values, PHP_INT_MAX );
+		add_filter( 'wp_save_post_revision_revisions_before_deletion', $keep_previous, PHP_INT_MAX, 2 );
+		try {
+			$preserved = self::preserve_content( $post );
+			if ( is_wp_error( $preserved ) ) {
+				return $preserved;
+			}
+			$current = self::recheck_before_save( $post, $synced, $input );
+			if ( is_wp_error( $current ) ) {
+				return $current;
+			}
+			$result = self::save_content( $current, $input['content'] );
+			if ( is_wp_error( $result ) ) {
+				return $result;
+			}
+		} finally {
+			remove_filter( 'wp_insert_post_data', $keep_revision_values, PHP_INT_MAX );
+			remove_filter( 'wp_save_post_revision_revisions_before_deletion', $keep_previous, PHP_INT_MAX );
 		}
 
 		return self::format_detail( get_post( $post->ID ) );
+	}
+
+	/**
+	 * 今の本文と一致するリビジョンがある状態にする。リビジョンが無効なら何もしない.
+	 *
+	 * @param \WP_Post $post 書き換える前のパターン.
+	 * @return true|\WP_Error 一致するリビジョンがある、またはリビジョンが無効なら true.
+	 */
+	private static function preserve_content( $post ) {
+		if ( ! wp_revisions_enabled( $post ) || self::has_revision_of( $post ) ) {
+			return true;
+		}
+
+		// 空白だけが違うリビジョンがあると本体は保存を省くため、差分の確認を外して保存する.
+		add_filter( 'wp_save_post_revision_check_for_changes', '__return_false', PHP_INT_MAX );
+		try {
+			$revision = wp_save_post_revision( $post->ID );
+		} finally {
+			remove_filter( 'wp_save_post_revision_check_for_changes', '__return_false', PHP_INT_MAX );
+		}
+		if ( is_wp_error( $revision ) ) {
+			return $revision;
+		}
+		if ( self::has_revision_of( $post ) ) {
+			return true;
+		}
+		return AbilityCategory::vk_ai_connector_core_error(
+			'revision_not_saved',
+			sprintf(
+				/* translators: %d: pattern ID. */
+				__( 'The current content of the pattern %d could not be saved to the revision history, so it was not rewritten. Ask a person to rewrite it in the editor.', 'vk-ai-connector-core' ),
+				$post->ID
+			),
+			500
+		);
+	}
+
+	/**
+	 * パターンの本文と一致するリビジョン（自動保存を除く）があるかを返す.
+	 *
+	 * @param \WP_Post $post パターン.
+	 * @return bool あれば true.
+	 */
+	private static function has_revision_of( $post ) {
+		foreach ( wp_get_post_revisions( $post->ID ) as $revision ) {
+			if ( self::is_revision_of( $revision, $post ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * リビジョンが、自動保存ではなく、本文がパターンと一致するものかを返す.
+	 *
+	 * @param \WP_Post $revision リビジョン.
+	 * @param \WP_Post $post     パターン.
+	 * @return bool 一致すれば true.
+	 */
+	private static function is_revision_of( $revision, $post ) {
+		return false !== strpos( $revision->post_name, $post->ID . '-revision' ) && $revision->post_content === $post->post_content;
+	}
+
+	/**
+	 * パターンのリビジョンに、保存済みの値をそのまま書くフィルターを返す.
+	 *
+	 * 権限 unfiltered_html を持たないユーザーでは、リビジョンの保存時にも HTML が除かれるため.
+	 *
+	 * @param int $post_id パターンの ID.
+	 * @return callable wp_insert_post_data に付ける関数.
+	 */
+	private static function get_revision_values_filter( $post_id ) {
+		return static function ( $data ) use ( $post_id ) {
+			if ( 'revision' !== $data['post_type'] || (int) $data['post_parent'] !== (int) $post_id ) {
+				return $data;
+			}
+			$source = get_post( $post_id );
+			foreach ( array( 'post_title', 'post_content', 'post_excerpt' ) as $field ) {
+				$data[ $field ] = wp_slash( $source->$field );
+			}
+			return $data;
+		};
+	}
+
+	/**
+	 * 保持数を超えたリビジョンを削除するときに、書き換え前の版を 1 件残すフィルターを返す.
+	 *
+	 * 本体は一覧の先頭から削除するため、残す版を末尾へ移す.
+	 *
+	 * @param \WP_Post $post 書き換える前のパターン.
+	 * @return callable wp_save_post_revision_revisions_before_deletion に付ける関数.
+	 */
+	private static function get_revision_pruning_filter( $post ) {
+		return static function ( $revisions, $post_id ) use ( $post ) {
+			if ( (int) $post_id !== (int) $post->ID ) {
+				return $revisions;
+			}
+			foreach ( array_reverse( $revisions, true ) as $key => $revision ) {
+				if ( self::is_revision_of( $revision, $post ) ) {
+					unset( $revisions[ $key ] );
+					$revisions[ $key ] = $revision;
+					break;
+				}
+			}
+			return $revisions;
+		};
+	}
+
+	/**
+	 * 保存の直前に、パターンを読み直して編集の可否と AI の許可を確かめ直す.
+	 *
+	 * @param \WP_Post             $before 最初に読んだパターン.
+	 * @param bool                 $synced 最初に読んだ同期の有無.
+	 * @param array<string, mixed> $input  道具の入力.
+	 * @return \WP_Post|\WP_Error 読み直したパターン。状態・同期の設定・本文が変わっていた場合や、許可が無い場合はエラー.
+	 */
+	private static function recheck_before_save( $before, $synced, $input ) {
+		// 別のリクエストの変更を拾えるように、キャッシュを捨てる.
+		clean_post_cache( $before->ID );
+		wp_cache_delete( get_current_user_id(), 'user_meta' );
+
+		$post = get_post( $before->ID );
+		if ( ! $post || $post->post_status !== $before->post_status || self::is_synced( $post->ID ) !== $synced || $post->post_content !== $before->post_content ) {
+			return AbilityCategory::vk_ai_connector_core_error(
+				'pattern_changed',
+				sprintf(
+					/* translators: %d: pattern ID. */
+					__( 'The pattern %d was changed while it was being rewritten, so it was not rewritten. Call get-pattern to read it again, then retry.', 'vk-ai-connector-core' ),
+					$before->ID
+				),
+				409
+			);
+		}
+		$editable = self::get_editable_pattern( $post->ID );
+		if ( is_wp_error( $editable ) ) {
+			return $editable;
+		}
+		$allowed = AiPermissions::check_items( get_current_user_id(), AiPermissions::items_for_ability( self::UPDATE_ABILITY, $input ) );
+		return true === $allowed ? $editable : $allowed;
+	}
+
+	/**
+	 * 本文だけを保存する。ほかの項目は保存済みの値のままにする.
+	 *
+	 * WordPress は更新のたびに全項目を無害化し、予約時刻が近い予約投稿は公開に変えるため、本文以外を元の値に戻す.
+	 *
+	 * @param \WP_Post $post    保存前のパターン.
+	 * @param string   $content 新しい本文.
+	 * @return int|\WP_Error パターンの ID。失敗したらエラー.
+	 */
+	private static function save_content( $post, $content ) {
+		$restored    = false;
+		$keep_values = static function ( $data, $postarr ) use ( $post, &$restored ) {
+			// 保存中に別のフックが同じパターンを保存し直す場合は、対象にしない.
+			if ( $restored || self::POST_TYPE !== $data['post_type'] || ! isset( $postarr['ID'] ) || (int) $postarr['ID'] !== (int) $post->ID ) {
+				return $data;
+			}
+			$restored = true;
+			foreach ( array_diff( array_keys( $data ), array( 'post_content', 'post_modified', 'post_modified_gmt' ) ) as $field ) {
+				$data[ $field ] = wp_slash( $post->$field );
+			}
+			return $data;
+		};
+		add_filter( 'wp_insert_post_data', $keep_values, PHP_INT_MAX, 2 );
+
+		// 保存が失敗しても必ずフィルターを外す.
+		try {
+			return wp_update_post(
+				wp_slash(
+					array(
+						'ID'           => $post->ID,
+						'post_content' => $content,
+					)
+				),
+				true
+			);
+		} finally {
+			remove_filter( 'wp_insert_post_data', $keep_values, PHP_INT_MAX );
+		}
 	}
 
 	/**
@@ -355,14 +573,14 @@ class PatternAbilities {
 	}
 
 	/**
-	 * 現在のユーザーが読める、ゴミ箱に無いパターンを返す.
+	 * 現在のユーザーが読める、ゴミ箱に無いパターンを返す。自動下書きは扱わない.
 	 *
 	 * @param int $post_id パターンの ID.
 	 * @return \WP_Post|\WP_Error パターン。無い・別の投稿タイプ・読めないときは同じ文言のエラー.
 	 */
 	private static function get_readable_pattern( $post_id ) {
 		$post = get_post( $post_id );
-		if ( ! $post || self::POST_TYPE !== $post->post_type || ! current_user_can( 'edit_posts' ) || ! self::is_readable( $post ) ) {
+		if ( ! $post || self::POST_TYPE !== $post->post_type || 'auto-draft' === $post->post_status || ! current_user_can( 'edit_posts' ) || ! self::is_readable( $post ) ) {
 			return AbilityCategory::vk_ai_connector_core_error(
 				'pattern_not_found',
 				sprintf(
@@ -377,14 +595,14 @@ class PatternAbilities {
 	}
 
 	/**
-	 * 現在のユーザーが編集できる、ゴミ箱に無いパターンを返す.
+	 * 現在のユーザーが編集できる、ゴミ箱に無いパターンを返す。自動下書きは扱わない.
 	 *
 	 * @param int $post_id パターンの ID.
 	 * @return \WP_Post|\WP_Error パターン。無い・別の投稿タイプ・編集できないときは同じ文言のエラー.
 	 */
 	private static function get_editable_pattern( $post_id ) {
 		$post = get_post( $post_id );
-		if ( ! $post || self::POST_TYPE !== $post->post_type || ! current_user_can( 'edit_post', $post->ID ) ) {
+		if ( ! $post || self::POST_TYPE !== $post->post_type || 'auto-draft' === $post->post_status || ! current_user_can( 'edit_post', $post->ID ) ) {
 			return AbilityCategory::vk_ai_connector_core_error(
 				'pattern_not_editable',
 				sprintf(

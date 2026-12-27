@@ -86,7 +86,7 @@ PHPUnit は `npx wp-env run tests-cli --env-cwd="wp-content/plugins/$(basename "
 
 カテゴリー・タグ・REST 公開されたカスタム分類の項目は `create-term`・`update-term`・`delete-term` で操作できます。`list-post-types` で分類名と項目 ID・親 ID を確認し、記事に付ける項目がなければ `create-term` で作成してください。項目の削除は元に戻せません。既定の項目は保護され、使用中または子を持つ項目は人に確認してから `confirmed: true` で削除します。プロフィールの「AI に任せる操作」で作成・編集と削除を個別に許可できます。詳細は [道具の仕様](docs/specification-tools.md) を参照してください。
 
-パターンは `list-patterns`・`get-pattern` で読み、`update-pattern` で本文を書き換えられます。書き換えにはプロフィールの「パターンを書き換える」が必要で、公開中の同期パターンには「公開中の記事を書き換える」も必要です。詳細は [道具の仕様](docs/specification-tools.md#パターンの操作issue-76) を参照してください。
+パターンは `list-patterns`・`get-pattern` で読み、`update-pattern` で本文を書き換えられます。書き換えにはプロフィールの「パターンを書き換える」が必要で、公開中の同期パターンと、公開中などで参照されている同期していないパターンには「公開中の記事を書き換える」も必要です。詳細は [道具の仕様](docs/specification-tools.md#パターンの操作issue-76) を参照してください。
 
 ## 他プラグインの AI 操作許可
 

@@ -6,6 +6,8 @@
  */
 
 use VektorInc\AiConnectorCore\Content\PatternAbilities;
+use VektorInc\AiConnectorCore\Content\PatternReferences;
+use VektorInc\AiConnectorCore\Content\PostTypes;
 use VektorInc\AiConnectorCore\OAuth\OauthConsentText;
 use VektorInc\AiConnectorCore\Permissions\AiPermissions;
 
@@ -13,6 +15,7 @@ use VektorInc\AiConnectorCore\Permissions\AiPermissions;
  * 一覧・取得・書き換えの権限、保存内容、許可の組み合わせを検査する.
  */
 class PatternAbilitiesTest extends WP_UnitTestCase {
+	// phpcs:disable WordPress.DB.DirectDatabaseQuery -- 別のリクエストの変更を、キャッシュを消さずに模すため.
 
 	use VK_AI_Connector_Core_Ability_Test_Helpers;
 
@@ -270,6 +273,12 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 				'update'              => 'vk_ai_connector_core_pattern_in_trash',
 			),
 			array(
+				'test_condition_name' => '自動下書き',
+				'id'                  => $this->create_pattern( array( 'post_status' => 'auto-draft' ) ),
+				'get'                 => 'vk_ai_connector_core_pattern_not_found',
+				'update'              => 'vk_ai_connector_core_pattern_not_editable',
+			),
+			array(
 				'test_condition_name' => '記事',
 				'id'                  => self::factory()->post->create( array( 'post_content' => 'post body' ) ),
 				'get'                 => 'vk_ai_connector_core_pattern_not_found',
@@ -303,14 +312,19 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 	public function test_update_pattern() {
 		$user_id  = $this->login_as( 'editor' );
 		$patterns = array(
-			// 説明 => 状態・同期の保存値・公開中の記事の項目が要るか.
-			'公開中・同期'      => array( 'publish', '', true ),
-			'公開中・partial' => array( 'publish', 'partial', true ),
-			'予約・同期'       => array( 'future', '', true ),
-			'非公開・同期'      => array( 'private', '', true ),
-			'下書き・同期'      => array( 'draft', '', false ),
-			'レビュー待ち・同期'   => array( 'pending', '', false ),
-			'公開中・同期していない' => array( 'publish', 'unsynced', false ),
+			// 説明 => 状態・同期の保存値・公開中の記事の項目が要るか・参照の有無.
+			'公開中・同期'              => array( 'publish', '', true ),
+			'公開中・partial'         => array( 'publish', 'partial', true ),
+			'予約・同期'               => array( 'future', '', true ),
+			'非公開・同期'              => array( 'private', '', true ),
+			'下書き・同期'              => array( 'draft', '', false ),
+			'レビュー待ち・同期'           => array( 'pending', '', false ),
+			'公開中・同期していない'         => array( 'publish', 'unsynced', false ),
+			'公開中・同期していない・参照あり'    => array( 'publish', 'unsynced', true, true ),
+			'予約・同期していない・参照あり'     => array( 'future', 'unsynced', true, true ),
+			'非公開・同期していない・参照あり'    => array( 'private', 'unsynced', true, true ),
+			'下書き・同期していない・参照あり'    => array( 'draft', 'unsynced', false, true ),
+			'レビュー待ち・同期していない・参照あり' => array( 'pending', 'unsynced', false, true ),
 		);
 		$settings = array(
 			array( 'select', array( 'update_pattern', 'live' ), true, true ),
@@ -319,7 +333,9 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 			array( 'select', array(), false, false ),
 			array( 'all', array(), true, true ),
 		);
-		foreach ( $patterns as $name => list( $status, $sync, $needs_live ) ) {
+		foreach ( $patterns as $name => $pattern ) {
+			list( $status, $sync, $needs_live ) = $pattern;
+			$referenced                         = ! empty( $pattern[3] );
 			foreach ( $settings as list( $mode, $allowed, $one_item_result, $two_items_result ) ) {
 				$label    = $name . ' / ' . $mode . ' / ' . implode( '+', $allowed );
 				$expected = $needs_live ? $two_items_result : $one_item_result;
@@ -334,12 +350,15 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 							'sync'        => $sync,
 						)
 					);
-					$input   = array(
+					if ( $referenced ) {
+						self::factory()->post->create( array( 'post_content' => '<!-- wp:block {"ref":' . $post_id . '} /-->' ) );
+					}
+					$input  = array(
 						'id'      => $post_id,
 						'content' => 'after',
 					);
-					$before  = get_post( $post_id )->post_content;
-					$result  = 'ability' === $route ? $this->run_ability( PatternAbilities::UPDATE_ABILITY, $input ) : PatternAbilities::update_pattern( $input );
+					$before = get_post( $post_id )->post_content;
+					$result = 'ability' === $route ? $this->run_ability( PatternAbilities::UPDATE_ABILITY, $input ) : PatternAbilities::update_pattern( $input );
 					$this->assertSame( $expected ? '' : 'vk_ai_connector_core_ai_operation_denied', $this->error_code( $result ), $label . ' / ' . $route );
 					$this->assertSame( $expected ? 'after' : $before, get_post( $post_id )->post_content, $label . ' / ' . $route );
 					$this->assertSame( $status, get_post_status( $post_id ), $label . ' / 状態' );
@@ -468,6 +487,508 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 		}
 		$this->assertSame( $before, get_post( $post_id )->post_content );
 		$this->assertSame( 'draft', get_post_status( $post_id ) );
+	}
+
+	/**
+	 * 本体と同じ解釈で、参照になる書き方とならない書き方を判定する.
+	 *
+	 * @return void
+	 */
+	public function test_content_references() {
+		$id    = $this->create_pattern();
+		$cases = array(
+			// 受理する形.
+			array( 'ブロックだけ', '<!-- wp:block {"ref":%d} /-->', true ),
+			array( '文字列の ID', '<!-- wp:block {"ref":"%d"} /-->', true ),
+			array( '小数表記の ID', '<!-- wp:block {"ref":%d.0} /-->', true ),
+			array( '名前空間つき', '<!-- wp:core/block {"ref":%d} /-->', true ),
+			array( '属性の順序が後ろ', '<!-- wp:block {"content":{"a":{"content":"x"}},"ref":%d} /-->', true ),
+			array( '空白と改行', "<!--   wp:block\n{ \"ref\" : %d }\n/-->", true ),
+			array( '開始と終了の組', '<!-- wp:block {"ref":%d} --><!-- /wp:block -->', true ),
+			array( '入れ子', '<!-- wp:group --><div><!-- wp:block {"ref":%d} /--></div><!-- /wp:group -->', true ),
+			// 受理しない形.
+			array( '前方一致する別の ID', '<!-- wp:block {"ref":%d0} /-->', false ),
+			array( '数字の後ろに文字', '<!-- wp:block {"ref":"%dabc"} /-->', false ),
+			array( '別の名前空間のブロック', '<!-- wp:my/block {"ref":%d} /-->', false ),
+			array( '名前が前方一致するブロック', '<!-- wp:block-list {"ref":%d} /-->', false ),
+			array( '別のブロックの ref', '<!-- wp:navigation {"ref":%d} /-->', false ),
+			array( 'ref が深い階層', '<!-- wp:block {"content":{"ref":%d}} /-->', false ),
+			array( 'ref が配列', '<!-- wp:block {"ref":[%d]} /-->', false ),
+			array( 'コメントでない文字列', '<p>wp:block {"ref":%d}</p>', false ),
+			array( '属性の後ろに空白が無く、ブロックにならない', '<!-- wp:block {"ref":%d}/-->', false ),
+		);
+		foreach ( $cases as list( $name, $format, $expected ) ) {
+			$this->assertSame( $expected, PatternReferences::content_references( sprintf( $format, $id ), $id ), $name );
+		}
+	}
+
+	/**
+	 * 参照は、リビジョン以外の投稿本文・ウィジェット・テーマのテンプレートから見つける.
+	 *
+	 * @return void
+	 */
+	public function test_references_exists() {
+		$this->login_as( 'administrator' );
+		$id    = $this->create_pattern( array( 'sync' => 'unsynced' ) );
+		$block = '<!-- wp:block {"ref":' . $id . '} /-->';
+		$this->assertFalse( PatternReferences::exists( $id ), '参照なし' );
+
+		// 投稿本文の保存場所ごと.
+		$cases = array(
+			'post'             => array( 'publish', true ),
+			'page'             => array( 'draft', true ),
+			'wp_template'      => array( 'publish', true ),
+			'wp_template_part' => array( 'publish', true ),
+			'wp_navigation'    => array( 'publish', true ),
+			'wp_block'         => array( 'publish', true ),
+			'revision'         => array( 'inherit', false ),
+		);
+		foreach ( $cases as $post_type => list( $status, $expected ) ) {
+			$post_id = self::factory()->post->create(
+				array(
+					'post_type'    => $post_type,
+					'post_status'  => $status,
+					'post_content' => $block,
+				)
+			);
+			$this->assertSame( $expected, PatternReferences::exists( $id ), $post_type );
+			wp_delete_post( $post_id, true );
+		}
+
+		// 自分自身の本文は数えない.
+		wp_update_post(
+			array(
+				'ID'           => $id,
+				'post_content' => wp_slash( $block ),
+			)
+		);
+		$this->assertFalse( PatternReferences::exists( $id ), '自分自身' );
+
+		// ブロックウィジェット。形が想定外なら参照ありとする.
+		$widgets = array(
+			'参照あり'      => array(
+				array(
+					2              => array( 'content' => $block ),
+					'_multiwidget' => 1,
+				),
+				true,
+			),
+			'参照なし'      => array(
+				array(
+					2              => array( 'content' => '<p>x</p>' ),
+					3              => array(),
+					'_multiwidget' => 1,
+				),
+				false,
+			),
+			'保存値が配列でない' => array( 'broken', true ),
+			'本文が文字列でない' => array( array( 2 => array( 'content' => array() ) ), true ),
+		);
+		foreach ( $widgets as $name => list( $value, $expected ) ) {
+			update_option( 'widget_block', $value );
+			$this->assertSame( $expected, PatternReferences::exists( $id ), 'widget / ' . $name );
+		}
+		delete_option( 'widget_block' );
+
+		// テーマファイルのテンプレート.
+		$template          = new WP_Block_Template();
+		$template->content = $block;
+		$filter            = static function () use ( $template ) {
+			return array( $template );
+		};
+		add_filter( 'pre_get_block_templates', $filter );
+		$this->assertTrue( PatternReferences::exists( $id ), 'テーマのテンプレート' );
+		remove_filter( 'pre_get_block_templates', $filter );
+		$this->assertFalse( PatternReferences::exists( $id ) );
+	}
+
+	/**
+	 * 100 件を超える投稿の後ろにある参照も見つけ、読み取りに失敗した場合は参照ありとする.
+	 *
+	 * @return void
+	 */
+	public function test_references_batch_and_failure() {
+		global $wpdb;
+		$id = $this->create_pattern( array( 'sync' => 'unsynced' ) );
+		self::factory()->post->create_many( 101, array( 'post_content' => '<!-- wp:block {"ref":999999} /-->' ) );
+		$this->assertFalse( PatternReferences::exists( $id ) );
+		self::factory()->post->create( array( 'post_content' => '<!-- wp:block {"ref":' . $id . '} /-->' ) );
+		$this->assertTrue( PatternReferences::exists( $id ), '2 回目の読み込み' );
+
+		$other  = $this->create_pattern( array( 'sync' => 'unsynced' ) );
+		$break  = static function ( $query ) {
+			return false !== strpos( $query, 'SELECT ID, post_content' ) ? 'SELECT broken FROM' : $query;
+		};
+		$before = $wpdb->suppress_errors( true );
+		add_filter( 'query', $break );
+		try {
+			$this->assertTrue( PatternReferences::exists( $other ) );
+		} finally {
+			remove_filter( 'query', $break );
+			$wpdb->suppress_errors( $before );
+		}
+	}
+
+	/**
+	 * 参照のある同期していないパターンを断る文は、同期パターンに限らない内容にする.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_referenced_message() {
+		$user_id = $this->login_as( 'editor' );
+		$id      = $this->create_pattern( array( 'sync' => 'unsynced' ) );
+		self::factory()->post->create( array( 'post_content' => '<!-- wp:block {"ref":' . $id . '} /-->' ) );
+		AiPermissions::save( $user_id, 'select', array( 'update_pattern' ) );
+		$result = PatternAbilities::update_pattern(
+			array(
+				'id'      => $id,
+				'content' => 'after',
+			)
+		);
+		$this->assertStringContainsString( 'Rewriting this pattern can affect what is published on the site, so it requires both "Rewrite patterns" and "Rewrite published posts".', $result->get_error_message() );
+	}
+
+	/**
+	 * 変えた文の日本語訳が読み込まれる.
+	 *
+	 * @return void
+	 */
+	public function test_translations() {
+		$locale_filter = static function () {
+			return 'ja';
+		};
+		add_filter( 'locale', $locale_filter );
+		try {
+			OauthConsentText::vk_ai_connector_core_load_textdomain();
+			$cases = array(
+				'To rewrite published synced patterns, also turn on "%s".' => '公開中の同期パターンの書き換えには、「%s」もオンにしてください。',
+				'Rewriting this pattern can affect what is published on the site, so it requires both "%1$s" and "%2$s".' => 'このパターンの書き換えは公開側の表示に影響することがあるため、「%1$s」と「%2$s」の両方が必要です。',
+				'Rewriting a pattern that is not synced does not change pages where its content was inserted as a copy, but pages that still reference it change immediately.' => '同期していないパターンを書き換えても、内容をコピーして挿入したページは変わりませんが、このパターンを参照しているページはすぐに変わります。',
+				'The current content of the pattern %d could not be saved to the revision history, so it was not rewritten. Ask a person to rewrite it in the editor.' => 'パターン %d の今の内容を履歴に保存できなかったため、書き換えていません。編集画面で書き換えるよう人に依頼してください。',
+				'The pattern %d was changed while it was being rewritten, so it was not rewritten. Call get-pattern to read it again, then retry.' => '書き換えの途中でパターン %d が変更されたため、書き換えていません。get-pattern で読み直してから、もう一度実行してください。',
+			);
+			foreach ( $cases as $original => $expected ) {
+				// phpcs:ignore WordPress.WP.I18n.NonSingularStringLiteralText -- 表の各文を順に確かめる.
+				$this->assertSame( $expected, str_replace( "\u{2060}", '', __( $original, 'vk-ai-connector-core' ) ) );
+			}
+		} finally {
+			remove_filter( 'locale', $locale_filter );
+			unload_textdomain( 'vk-ai-connector-core' );
+		}
+	}
+
+	/**
+	 * 権限 unfiltered_html が無いユーザーでも、本文以外と更新前の履歴は保存済みの値のまま残る.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_keeps_stored_values() {
+		$this->login_as( 'administrator' );
+		$author  = self::factory()->user->create( array( 'role' => 'author' ) );
+		$iframe  = '<iframe src="https://example.com/"></iframe>';
+		$post_id = $this->create_pattern(
+			array(
+				'post_author'  => $author,
+				'post_title'   => 'title ' . $iframe,
+				'post_excerpt' => 'excerpt \\ ' . $iframe,
+				'post_content' => 'content \\ ' . $iframe,
+			)
+		);
+		$before  = get_post( $post_id );
+		$this->assertStringContainsString( '<iframe', $before->post_content );
+
+		wp_set_current_user( $author );
+		$result = $this->run_ability(
+			PatternAbilities::UPDATE_ABILITY,
+			array(
+				'id'      => $post_id,
+				'content' => '<p>new \\ </p><script>alert(1)</script>' . $iframe,
+			)
+		);
+		$this->assertSame( '', $this->error_code( $result ) );
+
+		$after = get_post( $post_id );
+		$this->assertSame( '<p>new \\ </p>', $after->post_content, '新しい本文は無害化する' );
+		foreach ( array( 'post_title', 'post_excerpt', 'post_name', 'post_status', 'post_date', 'post_date_gmt' ) as $field ) {
+			$this->assertSame( $before->$field, $after->$field, $field );
+		}
+
+		// 更新前と更新後の履歴が、保存されている値と一致する.
+		$revisions = array_values( wp_get_post_revisions( $post_id ) );
+		$this->assertCount( 2, $revisions );
+		foreach ( array( $after, $before ) as $index => $expected ) {
+			foreach ( array( 'post_title', 'post_content', 'post_excerpt' ) as $field ) {
+				$this->assertSame( $expected->$field, $revisions[ $index ]->$field, $index . ' / ' . $field );
+			}
+		}
+
+		// 道具の外の保存には影響しない.
+		wp_update_post(
+			array(
+				'ID'         => $post_id,
+				'post_title' => wp_slash( 'x ' . $iframe ),
+			)
+		);
+		$this->assertStringNotContainsString( '<iframe', get_post( $post_id )->post_title );
+	}
+
+	/**
+	 * 予約時刻が近い予約投稿のパターンも、公開に変わらない.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_near_future() {
+		global $wpdb;
+		$this->login_as( 'administrator' );
+		$post_id = $this->create_pattern( array( 'post_status' => 'future' ) );
+		$wpdb->update(
+			$wpdb->posts,
+			array(
+				'post_date'     => current_time( 'mysql' ),
+				'post_date_gmt' => gmdate( 'Y-m-d H:i:s', time() + 30 ),
+			),
+			array( 'ID' => $post_id )
+		);
+		clean_post_cache( $post_id );
+		PatternAbilities::update_pattern(
+			array(
+				'id'      => $post_id,
+				'content' => 'after',
+			)
+		);
+		$this->assertSame( 'future', get_post_status( $post_id ) );
+		$this->assertSame( 'after', get_post( $post_id )->post_content );
+	}
+
+	/**
+	 * リビジョンの保持数や既存のリビジョンにかかわらず、書き換え前の本文が残る.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_revisions_to_keep() {
+		global $wpdb;
+		$this->login_as( 'administrator' );
+		$old   = '<p>old text</p>';
+		$cases = array(
+			// 説明 => 保持数・事前に作るリビジョンの本文・書き換え後に残る本文（新しい順）.
+			'保持数 0'               => array( 0, array(), array() ),
+			'保持数 1'               => array( 1, array(), array( $old ) ),
+			'保持数 1・別の版あり'         => array( 1, array( '<p>older</p>' ), array( $old ) ),
+			'保持数 1・同じ版あり'         => array( 1, array( $old ), array( $old ) ),
+			'保持数 2'               => array( 2, array(), array( 'after', $old ) ),
+			'保持数 2・同じ版より新しい別の版あり' => array( 2, array( $old, '<p>newer</p>' ), array( 'after', $old ) ),
+			'制限なし・空白だけが違う版あり'     => array( -1, array( '<p>old  text</p>' ), array( 'after', $old, '<p>old  text</p>' ) ),
+		);
+		foreach ( $cases as $name => list( $keep, $existing, $expected ) ) {
+			$post_id = $this->create_pattern( array( 'post_content' => $old ) );
+			foreach ( $existing as $content ) {
+				_wp_put_post_revision(
+					array_merge(
+						get_post( $post_id, ARRAY_A ),
+						array( 'post_content' => $content )
+					)
+				);
+			}
+			$filter = static function () use ( $keep ) {
+				return $keep;
+			};
+			add_filter( 'wp_wp_block_revisions_to_keep', $filter );
+			$result    = PatternAbilities::update_pattern(
+				array(
+					'id'      => $post_id,
+					'content' => 'after',
+				)
+			);
+			$revisions = wp_get_post_revisions( $post_id, array( 'check_enabled' => false ) );
+			remove_filter( 'wp_wp_block_revisions_to_keep', $filter );
+
+			$this->assertSame( '', $this->error_code( $result ), $name );
+			$this->assertSame( 'after', get_post( $post_id )->post_content, $name );
+			$this->assertSame( $expected, array_values( wp_list_pluck( $revisions, 'post_content' ) ), $name );
+		}
+	}
+
+	/**
+	 * 一致するリビジョンを用意できないときは書き換えない.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_revision_not_saved() {
+		$this->login_as( 'administrator' );
+		$post_id = $this->create_pattern();
+		$before  = get_post( $post_id )->post_content;
+		add_filter( 'wp_save_post_revision_revisions_before_deletion', '__return_empty_array' );
+		add_action(
+			'_wp_put_post_revision',
+			static function ( $revision_id ) {
+				wp_delete_post( $revision_id, true );
+			}
+		);
+		$result = PatternAbilities::update_pattern(
+			array(
+				'id'      => $post_id,
+				'content' => 'after',
+			)
+		);
+		$this->assertSame( 'vk_ai_connector_core_revision_not_saved', $this->error_code( $result ) );
+		$this->assertSame( $before, get_post( $post_id )->post_content );
+	}
+
+	/**
+	 * 保存の直前に対象や許可が変わっていれば、書き換えず、並行した変更も取り消さない.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_changed_before_save() {
+		global $wpdb;
+		$user_id = $this->login_as( 'editor' );
+		$changed = 'vk_ai_connector_core_pattern_changed';
+		$denied  = 'vk_ai_connector_core_ai_operation_denied';
+		// 説明 => 最初の状態・同期の保存値・途中の変更・エラー.
+		$cases = array(
+			'公開された'    => array( 'draft', '', array( 'post_status' => 'publish' ), $changed ),
+			'ゴミ箱へ移された' => array( 'publish', '', array( 'post_status' => 'trash' ), $changed ),
+			'本文が変わった'  => array( 'publish', '', array( 'post_content' => 'other' ), $changed ),
+			'同期に変わった'  => array( 'publish', 'unsynced', 'sync', $changed ),
+			'参照が増えた'   => array( 'publish', 'unsynced', 'reference', $denied ),
+			'許可が外された'  => array( 'draft', '', 'permission', $denied ),
+		);
+		foreach ( $cases as $name => list( $status, $sync, $change, $expected ) ) {
+			AiPermissions::save( $user_id, 'select', array( 'update_pattern' ) );
+			if ( 'publish' === $status && 'unsynced' !== $sync ) {
+				AiPermissions::save( $user_id, 'select', array( 'update_pattern', 'live' ) );
+			}
+			$post_id = $this->create_pattern(
+				array(
+					'post_status' => $status,
+					'sync'        => $sync,
+				)
+			);
+			$hook    = static function () use ( $wpdb, $post_id, $user_id, $change ) {
+				// 別のリクエストの変更を模すため、キャッシュを消さずに DB を直接書き換える.
+				if ( 'sync' === $change ) {
+					$wpdb->delete( $wpdb->postmeta, array( 'post_id' => $post_id ) );
+				} elseif ( 'reference' === $change ) {
+					self::factory()->post->create( array( 'post_content' => '<!-- wp:block {"ref":' . $post_id . '} /-->' ) );
+				} elseif ( 'permission' === $change ) {
+					AiPermissions::save( $user_id, 'select', array() );
+				} else {
+					$wpdb->update( $wpdb->posts, $change, array( 'ID' => $post_id ) );
+				}
+			};
+			$before  = get_post( $post_id );
+			add_action( '_wp_put_post_revision', $hook );
+			$result = PatternAbilities::update_pattern(
+				array(
+					'id'      => $post_id,
+					'content' => 'after',
+				)
+			);
+			remove_action( '_wp_put_post_revision', $hook );
+			clean_post_cache( $post_id );
+			$after = get_post( $post_id );
+
+			$this->assertSame( $expected, $this->error_code( $result ), $name );
+			$this->assertNotSame( 'after', $after->post_content, $name );
+			$this->assertSame( is_array( $change ) && isset( $change['post_status'] ) ? $change['post_status'] : $before->post_status, $after->post_status, $name );
+		}
+	}
+
+	/**
+	 * 一覧は一定件数ずつ読み込み、読み終えた本文をキャッシュに残さない.
+	 *
+	 * @return void
+	 */
+	public function test_list_patterns_batches() {
+		$this->login_as( 'editor' );
+		$ids = array();
+		for ( $i = 0; $i < 105; $i++ ) {
+			$ids[] = $this->create_pattern( array( 'post_title' => sprintf( 'p%03d', $i ) ) );
+		}
+		$sizes = array();
+		$spy   = static function ( $query ) use ( &$sizes ) {
+			if ( 'wp_block' === $query->get( 'post_type' ) ) {
+				$sizes[] = (int) $query->get( 'posts_per_page' );
+			}
+		};
+		add_action( 'pre_get_posts', $spy );
+		$result = PatternAbilities::list_patterns(
+			array(
+				'page'     => 2,
+				'per_page' => 100,
+			)
+		);
+		remove_action( 'pre_get_posts', $spy );
+
+		$this->assertSame( array_slice( $ids, 100 ), array_column( $result['patterns'], 'id' ) );
+		$this->assertSame( 105, $result['total'] );
+		$this->assertSame( array( 100, 100 ), $sizes );
+		foreach ( $ids as $id ) {
+			$this->assertFalse( wp_cache_get( $id, 'posts' ) );
+		}
+	}
+
+	/**
+	 * 非常に大きい page は、空の一覧と総数を返す.
+	 *
+	 * @return void
+	 */
+	public function test_list_patterns_huge_page() {
+		$this->login_as( 'editor' );
+		$this->create_pattern();
+		foreach ( array( 2, 1000000, intdiv( PHP_INT_MAX, 100 ) + 2, PHP_INT_MAX, 1.0e30 ) as $page ) {
+			$result = PatternAbilities::list_patterns(
+				array(
+					'page'     => $page,
+					'per_page' => 100,
+				)
+			);
+			$this->assertSame( array(), $result['patterns'], (string) $page );
+			$this->assertSame( 1, $result['total'], (string) $page );
+		}
+		$result = $this->run_ability( PatternAbilities::LIST_ABILITY, array( 'page' => PHP_INT_MAX ) );
+		$this->assertSame( array(), $result['patterns'] );
+	}
+
+	/**
+	 * 投稿タイプの許可リストにパターンを足しても、記事用の道具は扱わない.
+	 *
+	 * @return void
+	 */
+	public function test_post_abilities_refuse_filtered_patterns() {
+		$this->login_as( 'administrator' );
+		$filter = static function ( $types ) {
+			$types[] = 'wp_block';
+			return $types;
+		};
+		add_filter( 'vk_ai_connector_core_allowed_post_types', $filter );
+		$this->assertNotContains( 'wp_block', PostTypes::vk_ai_connector_core_get_allowed_post_types() );
+		$this->assertContains( 'post', PostTypes::vk_ai_connector_core_get_allowed_post_types() );
+
+		$post_id = $this->create_pattern( array( 'post_status' => 'draft' ) );
+		$before  = get_post( $post_id )->post_content;
+		foreach ( array( 'get-post', 'update-post', 'publish-post', 'trash-post' ) as $name ) {
+			$input = array( 'id' => $post_id );
+			if ( 'update-post' === $name ) {
+				$input['content'] = 'after';
+			}
+			$this->assertWPError( $this->run_ability( 'vk-ai-connector-core/' . $name, $input ), $name );
+		}
+		$result = $this->run_ability(
+			'vk-ai-connector-core/create-draft',
+			array(
+				'post_type' => 'wp_block',
+				'title'     => 'new',
+				'content'   => 'x',
+			)
+		);
+		$this->assertSame( 'vk_ai_connector_core_invalid_post_type', $this->error_code( $result ) );
+		$types = $this->run_ability( 'vk-ai-connector-core/list-post-types', array() );
+		$this->assertNotContains( 'wp_block', array_column( $types['post_types'], 'name' ) );
+
+		$this->assertSame( $before, get_post( $post_id )->post_content );
+		$this->assertSame( 'draft', get_post_status( $post_id ) );
+		remove_filter( 'vk_ai_connector_core_allowed_post_types', $filter );
 	}
 
 	/**

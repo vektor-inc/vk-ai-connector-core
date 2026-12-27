@@ -1012,11 +1012,11 @@ msgstr "パターンを書き換える"
 msgid "Changes to synced patterns appear immediately on every page that uses them."
 msgstr "同期パターンの変更は、使っているすべてのページにすぐ反映されます。"
 
-msgid "To entrust this, also turn on \"%s\"."
-msgstr "任せるには「%s」もオンにしてください。"
+msgid "To rewrite published synced patterns, also turn on \"%s\"."
+msgstr "公開中の同期パターンの書き換えには、「%s」もオンにしてください。"
 
-msgid "Rewriting a published synced pattern requires both \"%1$s\" and \"%2$s\"."
-msgstr "公開中の同期パターンを書き換えるには、「%1$s」と「%2$s」の両方が必要です。"
+msgid "Rewriting this pattern can affect what is published on the site, so it requires both \"%1$s\" and \"%2$s\"."
+msgstr "このパターンの書き換えは公開側の表示に影響することがあるため、「%1$s」と「%2$s」の両方が必要です。"
 
 msgid "The user can enable all of the following under AI Connections on their profile, or an administrator can enable them on the user edit screen: %s."
 msgstr "任せるには、ユーザー本人がプロフィール画面で、または管理者がユーザー編集画面で、「AI との接続」欄の次の項目をすべてオンにします（%s）。"
@@ -1066,8 +1066,8 @@ msgstr "同期パターンの変更は、使っている全ページにすぐ反
 msgid "If you want to change only one page, do not rewrite the pattern; ask a person first."
 msgstr "1 ページだけ変えたいときは、パターンを書き換えず、先に人に確認してください。"
 
-msgid "Rewriting a pattern that is not synced does not change the pages where it was already inserted."
-msgstr "同期していないパターンを書き換えても、挿入済みのページは変わりません。"
+msgid "Rewriting a pattern that is not synced does not change pages where its content was inserted as a copy, but pages that still reference it change immediately."
+msgstr "同期していないパターンを書き換えても、内容をコピーして挿入したページは変わりませんが、このパターンを参照しているページはすぐに変わります。"
 
 msgid "Do not remove block names (metadata.name), because the content overridden on each page would stop being applied."
 msgstr "ブロックの名前（metadata.name）は消さないでください。ページごとの上書き内容が効かなくなります。"
@@ -1092,3 +1092,9 @@ msgstr "パターン %d はゴミ箱にあります。先に、人にゴミ箱�
 
 msgid "The \"ref\" of a wp:block block in the content is a pattern ID; read it with get-pattern."
 msgstr "本文中の wp:block ブロックの \"ref\" はパターンの ID です。get-pattern で読めます。"
+
+msgid "The current content of the pattern %d could not be saved to the revision history, so it was not rewritten. Ask a person to rewrite it in the editor."
+msgstr "パターン %d の今の内容を履歴に保存できなかったため、書き換えていません。編集画面で書き換えるよう人に依頼してください。"
+
+msgid "The pattern %d was changed while it was being rewritten, so it was not rewritten. Call get-pattern to read it again, then retry."
+msgstr "書き換えの途中でパターン %d が変更されたため、書き換えていません。get-pattern で読み直してから、もう一度実行してください。"

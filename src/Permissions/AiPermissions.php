@@ -8,6 +8,7 @@
 namespace VektorInc\AiConnectorCore\Permissions;
 
 use VektorInc\AiConnectorCore\Content\PatternAbilities;
+use VektorInc\AiConnectorCore\Content\PatternReferences;
 use VektorInc\AiConnectorCore\OAuth\OauthConsentText;
 
 /**
@@ -174,7 +175,7 @@ class AiPermissions {
 					array(
 						__( 'Changes to synced patterns appear immediately on every page that uses them.', 'vk-ai-connector-core' ),
 						/* translators: %s: label of the permission to rewrite published posts. */
-						sprintf( __( 'To entrust this, also turn on "%s".', 'vk-ai-connector-core' ), __( 'Rewrite published posts', 'vk-ai-connector-core' ) ),
+						sprintf( __( 'To rewrite published synced patterns, also turn on "%s".', 'vk-ai-connector-core' ), __( 'Rewrite published posts', 'vk-ai-connector-core' ) ),
 					)
 				),
 			),
@@ -403,7 +404,8 @@ class AiPermissions {
 	/**
 	 * 道具の実行に必要な項目をすべて返す。
 	 *
-	 * 公開中の同期パターンの書き換えは、パターンと公開中の記事の 2 項目が必要。
+	 * パターンの書き換えは、下書き・レビュー待ちと、同期しておらず直接の参照も無いものは 1 項目。
+	 * それ以外は、パターンと公開中の記事の 2 項目が必要。
 	 *
 	 * @param string               $name  道具名.
 	 * @param array<string, mixed> $input 入力.
@@ -420,7 +422,7 @@ class AiPermissions {
 
 		// 対象が分からない場合は、2 項目を必要とする側に倒す.
 		$post      = get_post( isset( $input['id'] ) ? (int) $input['id'] : 0 );
-		$needs_one = $post && ( in_array( $post->post_status, array( 'draft', 'pending', 'auto-draft' ), true ) || ! PatternAbilities::is_synced( $post->ID ) );
+		$needs_one = $post && ( in_array( $post->post_status, array( 'draft', 'pending' ), true ) || ( ! PatternAbilities::is_synced( $post->ID ) && ! PatternReferences::exists( $post->ID ) ) );
 		return $needs_one ? array( $item ) : array( $item, 'live' );
 	}
 
@@ -471,7 +473,7 @@ class AiPermissions {
 		// 2 項目が必要な操作は、片方だけ任せても実行できないことを伝える.
 		if ( in_array( 'update_pattern', $required, true ) && in_array( 'live', $required, true ) ) {
 			/* translators: 1: operation label, 2: operation label. */
-			$message .= ' ' . sprintf( __( 'Rewriting a published synced pattern requires both "%1$s" and "%2$s".', 'vk-ai-connector-core' ), $items['update_pattern']['label'], $items['live']['label'] );
+			$message .= ' ' . sprintf( __( 'Rewriting this pattern can affect what is published on the site, so it requires both "%1$s" and "%2$s".', 'vk-ai-connector-core' ), $items['update_pattern']['label'], $items['live']['label'] );
 		}
 		if ( count( $labels ) > 1 ) {
 			/* translators: %s: localized list of operation labels. */
