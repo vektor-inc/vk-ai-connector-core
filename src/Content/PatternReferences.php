@@ -141,22 +141,29 @@ class PatternReferences {
 	 * @return bool 参照がある、またはフォルダーかファイルを読めないなら true.
 	 */
 	private static function in_theme_files( $pattern_id ) {
+		// 本体は親子のテーマ名が同じ場合に、読み方によってどちらのディレクトリも使うため、両方を調べる.
 		$themes = array(
-			get_stylesheet() => get_stylesheet_directory(),
-			get_template()   => get_template_directory(),
+			array( get_stylesheet(), get_stylesheet_directory() ),
+			array( get_template(), get_template_directory() ),
 		);
-		foreach ( $themes as $theme => $theme_dir ) {
-			if ( ! is_dir( $theme_dir ) || ! is_readable( $theme_dir ) ) {
+		foreach ( array_unique( $themes, SORT_REGULAR ) as list( $theme, $theme_dir ) ) {
+			$entries = is_dir( $theme_dir ) && is_readable( $theme_dir ) ? scandir( $theme_dir ) : false;
+			if ( false === $entries ) {
 				return true;
 			}
 			foreach ( get_block_theme_folders( $theme ) as $folder ) {
 				$dir = $theme_dir . '/' . $folder;
-				if ( ! file_exists( $dir ) ) {
+				// たどれない場合も file_exists() は false になるため、一覧にも無いときだけ「無い」とする.
+				if ( ! in_array( $folder, $entries, true ) && ! file_exists( $dir ) ) {
 					continue;
 				}
 				try {
 					$files = new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $dir, \FilesystemIterator::SKIP_DOTS ) );
 					foreach ( $files as $path => $file ) {
+						// リンク先が無い場合や、たどれないフォルダーの中身は、どちらとも判定できない.
+						if ( ! $file->isDir() && ! $file->isFile() ) {
+							return true;
+						}
 						if ( '.html' !== strtolower( substr( $path, -5 ) ) ) {
 							continue;
 						}
@@ -166,7 +173,7 @@ class PatternReferences {
 						}
 					}
 				} catch ( \UnexpectedValueException $exception ) {
-					// 読めないフォルダーがあると例外になる.
+					// フォルダーを開けないと例外になる.
 					return true;
 				}
 			}

@@ -1034,7 +1034,22 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 				remove_filter( 'wp_insert_post_empty_content', $reject );
 
 				$this->assertWPError( $result, $name );
-				$this->assertSame( array_values( $before ), array_values( wp_list_pluck( wp_get_post_revisions( $post_id ), 'ID' ) ), $name );
+				$after = wp_list_pluck( wp_get_post_revisions( $post_id ), 'ID' );
+				$this->assertSame( array(), array_diff( $before, $after ), $name . ' 既存の版' );
+				$this->assertCount( $keep + 1, $after, $name . ' 今回の版' );
+
+				// 次に成功した保存で、保持数に収まる.
+				$content = get_post( $post_id )->post_content;
+				$result  = PatternAbilities::update_pattern(
+					array(
+						'id'      => $post_id,
+						'content' => 'next',
+					)
+				);
+				$this->assertNotWPError( $result, $name );
+				$revisions = wp_get_post_revisions( $post_id );
+				$this->assertCount( $keep, $revisions, $name . ' 保持数' );
+				$this->assertContains( $content, wp_list_pluck( $revisions, 'post_content' ), $name . ' 書き換え前の版' );
 				remove_filter( 'wp_wp_block_revisions_to_keep', $limit );
 			}
 		}
@@ -1147,6 +1162,481 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 			$this->assertNotSame( 'after', $after->post_content, $name );
 			$this->assertSame( is_array( $change ) && isset( $change['post_status'] ) ? $change['post_status'] : $before->post_status, $after->post_status, $name );
 		}
+	}
+
+	/**
+	 * 同時に行われた書き換えは、先の方が中断しても、書き換え前の本文が履歴に残る.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_overlapping_keeps_previous_content() {
+		$this->login_as( 'administrator' );
+		foreach ( array( 1, 2 ) as $keep ) {
+			$post_id = $this->create_pattern();
+			$before  = get_post( $post_id )->post_content;
+			$limit   = static function () use ( $keep ) {
+				return $keep;
+			};
+			$later   = null;
+			// 先の書き換えが版を作った直後に、後の書き換えを最後まで行う.
+			$overlap = static function () use ( &$later, $post_id ) {
+				if ( null !== $later ) {
+					return;
+				}
+				$later = false;
+				$later = PatternAbilities::update_pattern(
+					array(
+						'id'      => $post_id,
+						'content' => 'later',
+					)
+				);
+			};
+			add_filter( 'wp_wp_block_revisions_to_keep', $limit );
+			add_action( '_wp_put_post_revision', $overlap );
+			$first = PatternAbilities::update_pattern(
+				array(
+					'id'      => $post_id,
+					'content' => 'first',
+				)
+			);
+			remove_action( '_wp_put_post_revision', $overlap );
+			remove_filter( 'wp_wp_block_revisions_to_keep', $limit );
+
+			$this->assertNotWPError( $later, (string) $keep );
+			$this->assertSame( 'vk_ai_connector_core_pattern_changed', $this->error_code( $first ), (string) $keep );
+			$this->assertSame( 'later', get_post( $post_id )->post_content, (string) $keep );
+			$this->assertContains( $before, wp_list_pluck( wp_get_post_revisions( $post_id ), 'post_content' ), (string) $keep );
+		}
+	}
+
+	/**
+	 * リビジョンを無効にしたサイトでは、既にある版を削除しない.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_keeps_revisions_when_disabled() {
+		$this->login_as( 'administrator' );
+		$post_id = $this->create_pattern();
+		_wp_put_post_revision( get_post( $post_id, ARRAY_A ) );
+		add_filter( 'wp_wp_block_revisions_to_keep', '__return_zero' );
+		$result = PatternAbilities::update_pattern(
+			array(
+				'id'      => $post_id,
+				'content' => 'after',
+			)
+		);
+		remove_filter( 'wp_wp_block_revisions_to_keep', '__return_zero' );
+		$this->assertNotWPError( $result );
+		$this->assertCount( 1, wp_get_post_revisions( $post_id ) );
+	}
+
+	/**
+	 * 保存の途中で、別のリクエストが DB の値を変えた状態にして書き換える.
+	 *
+	 * @param int      $post_id パターンの ID.
+	 * @param callable $change  キャッシュを消さずに DB を書き換える処理.
+	 * @return array<string, mixed>|WP_Error 書き換えの結果.
+	 */
+	private function update_with_change( $post_id, $change ) {
+		add_action( '_wp_put_post_revision', $change );
+		try {
+			return PatternAbilities::update_pattern(
+				array(
+					'id'      => $post_id,
+					'content' => 'after',
+				)
+			);
+		} finally {
+			remove_action( '_wp_put_post_revision', $change );
+		}
+	}
+
+	/**
+	 * キャッシュを消さずに、オプションの保存値を書き換える.
+	 *
+	 * @param string $name  オプション名.
+	 * @param mixed  $value 保存する値.
+	 * @return void
+	 */
+	private function write_option( $name, $value ) {
+		global $wpdb;
+		$wpdb->update( $wpdb->options, array( 'option_value' => maybe_serialize( $value ) ), array( 'option_name' => $name ) );
+	}
+
+	/**
+	 * 保存の直前に、ロールの権限定義を読み直す.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_rereads_roles() {
+		global $wpdb;
+		$key      = $wpdb->get_blog_prefix() . 'user_roles';
+		$author   = self::factory()->user->create( array( 'role' => 'editor' ) );
+		$original = get_option( $key );
+		// 説明 => 最初の unfiltered_html の有無・途中で変える権限・その値・エラー.
+		$cases = array(
+			'編集権限が減った'               => array( true, 'edit_others_posts', false, 'vk_ai_connector_core_pattern_not_editable' ),
+			'unfiltered_html が無くなった' => array( true, 'unfiltered_html', false, 'vk_ai_connector_core_pattern_changed' ),
+			'unfiltered_html が付いた'   => array( false, 'unfiltered_html', true, 'vk_ai_connector_core_pattern_changed' ),
+		);
+		// マルチサイトの unfiltered_html は、ロールではなく特権管理者かどうかで決まる.
+		if ( is_multisite() ) {
+			$cases = array_slice( $cases, 0, 1 );
+		}
+		foreach ( $cases as $name => list( $unfiltered, $cap, $value, $expected ) ) {
+			$roles = $original;
+
+			$roles['editor']['capabilities']['unfiltered_html'] = $unfiltered;
+			update_option( $key, $roles );
+			wp_roles()->for_site();
+			wp_set_current_user( 0 );
+			$this->login_as( 'editor' );
+			$post_id = $this->create_pattern( array( 'post_author' => $author ) );
+			$before  = get_post( $post_id )->post_content;
+			$loaded  = wp_roles();
+			$memory  = $loaded->get_role( 'editor' )->capabilities;
+
+			$roles['editor']['capabilities'][ $cap ] = $value;
+			$result                                  = $this->update_with_change(
+				$post_id,
+				function () use ( $key, $roles ) {
+					$this->write_option( $key, $roles );
+				}
+			);
+			clean_post_cache( $post_id );
+
+			$this->assertSame( $expected, $this->error_code( $result ), $name );
+			$this->assertSame( $before, get_post( $post_id )->post_content, $name );
+			// 読み込み済みのロールは変えない.
+			$this->assertSame( $loaded, wp_roles(), $name );
+			$this->assertSame( $memory, wp_roles()->get_role( 'editor' )->capabilities, $name );
+		}
+		update_option( $key, $original );
+		wp_roles()->for_site();
+	}
+
+	/**
+	 * 読み直しても、メモリ上のロールと現在のユーザーは変わらない.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_reread_keeps_memory_values() {
+		$this->login_as( 'editor' );
+		$post_id = $this->create_pattern();
+		$user    = wp_get_current_user();
+		$roles   = wp_roles();
+
+		$roles->role_objects['editor']->capabilities['vkac_memory'] = true;
+		$user->allcaps['vkac_memory']                               = true;
+
+		$result = PatternAbilities::update_pattern(
+			array(
+				'id'      => $post_id,
+				'content' => 'after',
+			)
+		);
+		$this->assertNotWPError( $result );
+		$this->assertSame( $roles, wp_roles() );
+		$this->assertTrue( wp_roles()->get_role( 'editor' )->has_cap( 'vkac_memory' ) );
+		$this->assertSame( $user, wp_get_current_user() );
+		$this->assertTrue( wp_get_current_user()->has_cap( 'vkac_memory' ) );
+		unset( $roles->role_objects['editor']->capabilities['vkac_memory'] );
+	}
+
+	/**
+	 * 保存の直前に、有効なテーマの名前を読み直す.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_rereads_theme_names() {
+		$user_id = $this->login_as( 'editor' );
+		AiPermissions::save( $user_id, 'select', array( 'update_pattern' ) );
+		$root = get_temp_dir() . 'vkac-switch-' . wp_generate_password( 8, false );
+		wp_mkdir_p( $root . '/empty' );
+		wp_mkdir_p( $root . '/other/templates' );
+		$dir = static function ( $path, $theme ) use ( $root ) {
+			return $root . ( 'vkac-other' === $theme ? '/other' : '/empty' );
+		};
+		add_filter( 'stylesheet_directory', $dir, 10, 2 );
+		add_filter( 'template_directory', $dir, 10, 2 );
+		add_filter( 'pre_get_block_templates', '__return_empty_array' );
+		try {
+			foreach ( array( 'stylesheet', 'template' ) as $option ) {
+				$post_id  = $this->create_pattern( array( 'sync' => 'unsynced' ) );
+				$previous = get_option( $option );
+				file_put_contents( $root . '/other/templates/index.html', '<!-- wp:block {"ref":' . $post_id . '} /-->' );
+				$result = $this->update_with_change(
+					$post_id,
+					function () use ( $option ) {
+						$this->write_option( $option, 'vkac-other' );
+					}
+				);
+				$this->write_option( $option, $previous );
+				wp_cache_delete( 'alloptions', 'options' );
+				$this->assertSame( 'vk_ai_connector_core_ai_operation_denied', $this->error_code( $result ), $option );
+			}
+		} finally {
+			remove_filter( 'stylesheet_directory', $dir );
+			remove_filter( 'template_directory', $dir );
+			remove_filter( 'pre_get_block_templates', '__return_empty_array' );
+			$this->remove_path( $root );
+		}
+	}
+
+	/**
+	 * 保存の直前に、マルチサイトの特権管理者を読み直す.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_rereads_super_admins() {
+		global $wpdb;
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'マルチサイトで実行する（WP_MULTISITE=1）.' );
+		}
+		$user_id = $this->login_as( 'administrator' );
+		grant_super_admin( $user_id );
+		$post_id = $this->create_pattern();
+		$this->assertTrue( current_user_can( 'unfiltered_html' ) );
+
+		$result = $this->update_with_change(
+			$post_id,
+			static function () use ( $wpdb ) {
+				$wpdb->update(
+					$wpdb->sitemeta,
+					array( 'meta_value' => maybe_serialize( array() ) ),
+					array(
+						'meta_key' => 'site_admins',
+						'site_id'  => get_current_network_id(),
+					)
+				);
+			}
+		);
+		$this->assertSame( 'vk_ai_connector_core_pattern_changed', $this->error_code( $result ) );
+	}
+
+	/**
+	 * ファイルやフォルダーを、権限を戻しながら削除する.
+	 *
+	 * @param string $path 削除するパス.
+	 * @return void
+	 */
+	private function remove_path( $path ) {
+		clearstatcache();
+		if ( is_link( $path ) || is_file( $path ) ) {
+			unlink( $path );
+		} elseif ( is_dir( $path ) ) {
+			chmod( $path, 0755 );
+			foreach ( array_diff( scandir( $path ), array( '.', '..' ) ) as $name ) {
+				$this->remove_path( $path . '/' . $name );
+			}
+			rmdir( $path );
+		}
+	}
+
+	/**
+	 * 表の 1 行分のテーマのディレクトリを作る.
+	 *
+	 * 指定は「テーマのディレクトリからの相対パス => 内容」。内容は、null はフォルダー、整数は権限の変更、
+	 * 配列はシンボリックリンクのリンク先、文字列はファイルの本文。「..」は 1 つ上のフォルダー.
+	 *
+	 * @param string               $dir   テーマのディレクトリにするパス.
+	 * @param array<string, mixed> $items 作るもの.
+	 * @return void
+	 */
+	private function build_theme( $dir, $items ) {
+		foreach ( $items as $relative => $item ) {
+			$path = '' === $relative ? $dir : $dir . '/' . $relative;
+			// テーマのディレクトリが無くても作れるように、「..」を解決する.
+			if ( 0 === strpos( $relative, '../' ) ) {
+				$path = dirname( $dir ) . substr( $relative, 2 );
+			}
+			if ( is_int( $item ) ) {
+				$path = '..' === $relative ? dirname( $dir ) : rtrim( $path, '/' );
+				chmod( $path, $item );
+				continue;
+			}
+			wp_mkdir_p( null === $item ? $path : dirname( $path ) );
+			if ( is_array( $item ) ) {
+				symlink( dirname( $dir ) . '/' . $item[0], $path );
+			} elseif ( is_string( $item ) ) {
+				file_put_contents( $path, $item );
+			}
+		}
+		clearstatcache();
+	}
+
+	/**
+	 * テーマのディレクトリ・テンプレートのフォルダー・ファイルの状態と、テーマの構成の組み合わせ.
+	 *
+	 * @return void
+	 */
+	public function test_references_theme_file_states() {
+		if ( function_exists( 'posix_geteuid' ) && 0 === posix_geteuid() ) {
+			$this->markTestSkipped( 'root では権限による読み取りの失敗を作れない.' );
+		}
+		$id  = $this->create_pattern( array( 'sync' => 'unsynced' ) );
+		$ref = '<!-- wp:block {"ref":' . $id . '} /-->';
+
+		// 説明 => 参照ありとするか・テーマのディレクトリの中身.
+		$states = array(
+			'ルートが無い'      => array( true, array() ),
+			'ルートがリンク切れ'   => array( true, array( '' => array( 'missing' ) ) ),
+			'ルートが空'       => array( false, array( '' => null ) ),
+			'ルートの権限なし'    => array(
+				true,
+				array(
+					'templates' => null,
+					''          => 0000,
+				),
+			),
+			'ルートが一覧を読めない' => array(
+				true,
+				array(
+					'templates' => null,
+					''          => 0111,
+				),
+			),
+			'ルートをたどれない'   => array(
+				true,
+				array(
+					'templates/a.html' => '',
+					''                 => 0444,
+				),
+			),
+			'ルートの上をたどれない' => array(
+				true,
+				array(
+					'templates' => null,
+					'..'        => 0000,
+				),
+			),
+		);
+		foreach ( array( 'templates', 'parts' ) as $f ) {
+			$states += array(
+				"$f が空"            => array( false, array( $f => null ) ),
+				"$f に参照のないファイル"    => array( false, array( "$f/a.html" => '' ) ),
+				"$f に参照"           => array( true, array( "$f/a.html" => $ref ) ),
+				"$f の下の階層に参照"      => array( true, array( "$f/sub/a.html" => $ref ) ),
+				"$f の権限なし"         => array(
+					true,
+					array(
+						$f         => null,
+						"$f" . '/' => 0000,
+					),
+				),
+				"$f が一覧を読めない"      => array(
+					true,
+					array(
+						"$f/a.html" => '',
+						$f . '/'    => 0111,
+					),
+				),
+				"$f をたどれない"        => array(
+					true,
+					array(
+						"$f/a.html" => '',
+						$f . '/'    => 0444,
+					),
+				),
+				"$f の下の階層だけでたどれない" => array(
+					true,
+					array(
+						"$f/sub/a.html" => $ref,
+						$f . '/'        => 0444,
+					),
+				),
+				"$f がリンク切れ"        => array( true, array( $f => array( 'missing' ) ) ),
+				"$f のリンク先をたどれない"   => array(
+					true,
+					array(
+						'../locked/to/a.html' => '',
+						'../locked'           => 0000,
+						$f                    => array( 'locked/to' ),
+					),
+				),
+				"$f がファイル"         => array( true, array( $f => '' ) ),
+				"$f のファイルを読めない"    => array(
+					true,
+					array(
+						"$f/a.html"  => '',
+						"$f/a.html/" => 0000,
+					),
+				),
+				"$f のファイルがリンク切れ"   => array( true, array( "$f/a.html" => array( 'missing' ) ) ),
+				"$f の下の階層の権限なし"    => array(
+					true,
+					array(
+						"$f/sub/a.html" => '',
+						"$f/sub" . '/'  => 0000,
+					),
+				),
+				"$f の下の階層をたどれない"   => array(
+					true,
+					array(
+						"$f/sub/a.html" => '',
+						"$f/sub" . '/'  => 0444,
+					),
+				),
+			);
+		}
+
+		// 構成 => テーマ名・親テーマ名・状態を作る側（null は両方が同じディレクトリ）.
+		$setups = array(
+			'子テーマなし'     => array( 'vkac-a', 'vkac-a', null ),
+			'子テーマあり・子'   => array( 'vkac-child', 'vkac-parent', 'stylesheet' ),
+			'子テーマあり・親'   => array( 'vkac-child', 'vkac-parent', 'template' ),
+			'同名で子側を差し替え' => array( 'vkac-a', 'vkac-a', 'stylesheet' ),
+			'同名で親側を差し替え' => array( 'vkac-a', 'vkac-a', 'template' ),
+		);
+
+		$base    = get_temp_dir() . 'vkac-states-' . wp_generate_password( 8, false );
+		$dirs    = array();
+		$names   = array();
+		$filters = array();
+		foreach ( array( 'stylesheet', 'template' ) as $side ) {
+			$filters[ $side ]                = static function () use ( &$names, $side ) {
+				return $names[ $side ];
+			};
+			$filters[ $side . '_directory' ] = static function () use ( &$dirs, $side ) {
+				return $dirs[ $side ];
+			};
+		}
+		foreach ( $filters as $hook => $filter ) {
+			add_filter( $hook, $filter );
+		}
+		add_filter( 'pre_get_block_templates', '__return_empty_array' );
+		$failures = array();
+
+		try {
+			foreach ( $setups as $setup => list( $stylesheet, $template, $side ) ) {
+				foreach ( $states as $state => list( $expected, $items ) ) {
+					$names  = array(
+						'stylesheet' => $stylesheet,
+						'template'   => $template,
+					);
+					$target = $base . '/case/theme';
+					$other  = $base . '/other';
+					wp_mkdir_p( $base . '/case' );
+					$this->build_theme( $other, array( 'templates/index.html' => '' ) );
+					$this->build_theme( $target, $items );
+					$dirs = array(
+						'stylesheet' => 'template' === $side ? $other : $target,
+						'template'   => 'stylesheet' === $side ? $other : $target,
+					);
+					if ( PatternReferences::exists( $id ) !== $expected ) {
+						$failures[] = $setup . ' / ' . $state;
+					}
+					$this->remove_path( $base );
+				}
+			}
+		} finally {
+			foreach ( $filters as $hook => $filter ) {
+				remove_filter( $hook, $filter );
+			}
+			remove_filter( 'pre_get_block_templates', '__return_empty_array' );
+			$this->remove_path( $base );
+		}
+		$this->assertSame( array(), $failures );
 	}
 
 	/**

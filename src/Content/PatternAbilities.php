@@ -342,6 +342,8 @@ class PatternAbilities {
 			return $post;
 		}
 		$synced = self::is_synced( $post->ID );
+		// 保存時の HTML の無害化は、この時点の権限で設定されている.
+		$unfiltered = current_user_can( 'unfiltered_html' );
 
 		// 参照を含めた AI の許可を、履歴を作る前に確かめる.
 		$allowed = AiPermissions::check_items( get_current_user_id(), AiPermissions::items_for_ability( self::UPDATE_ABILITY, $input ) );
@@ -358,35 +360,25 @@ class PatternAbilities {
 		// 履歴の保存から本文の保存までの間だけ、履歴の内容と削除の順番を調整する.
 		$keep_revision_values = self::get_revision_values_filter( $post->ID );
 		$keep_previous        = self::get_revision_pruning_filter( $post );
-		$created_id           = 0;
-		$keep_created         = false;
 		add_filter( 'wp_insert_post_data', $keep_revision_values, PHP_INT_MAX );
 		add_filter( 'wp_save_post_revision_revisions_before_deletion', $keep_previous, PHP_INT_MAX, 2 );
 		try {
-			$preserved = self::preserve_content( $post, $created_id );
+			$preserved = self::preserve_content( $post );
 			if ( is_wp_error( $preserved ) ) {
 				return $preserved;
 			}
-			$current = self::recheck_before_save( $post, $synced, $input );
+			$current = self::recheck_before_save( $post, $synced, $unfiltered, $input );
 			if ( is_wp_error( $current ) ) {
 				return $current;
 			}
-			// 保存の途中で例外が起きた場合は、本文が書き換わっていることがあるため、版を残す.
-			$keep_created = true;
-			$result       = self::save_content( $current, $input['content'] );
+			$result = self::save_content( $current, $input['content'] );
 			if ( is_wp_error( $result ) ) {
-				$keep_created = false;
 				return $result;
 			}
-			if ( $created_id ) {
-				self::apply_revision_limit( $post );
-			}
+			self::apply_revision_limit( $post );
 		} finally {
 			remove_filter( 'wp_insert_post_data', $keep_revision_values, PHP_INT_MAX );
 			remove_filter( 'wp_save_post_revision_revisions_before_deletion', $keep_previous, PHP_INT_MAX );
-			if ( $created_id && ! $keep_created ) {
-				wp_delete_post_revision( $created_id );
-			}
 		}
 
 		return self::format_detail( get_post( $post->ID ) );
@@ -396,12 +388,12 @@ class PatternAbilities {
 	 * 今の本文と一致するリビジョンがある状態にする。リビジョンが無効なら何もしない.
 	 *
 	 * 保持数を超えた古いリビジョンは、ここでは削除しない.
+	 * 作ったリビジョンは、書き換えを中断・失敗しても残す。同時に行われた書き換えが、書き換え前の版として使う場合があるため.
 	 *
-	 * @param \WP_Post $post       書き換える前のパターン.
-	 * @param int      $created_id 作ったリビジョンの ID を受け取る。作らなければ変えない.
+	 * @param \WP_Post $post 書き換える前のパターン.
 	 * @return true|\WP_Error 一致するリビジョンがある、またはリビジョンが無効なら true.
 	 */
-	private static function preserve_content( $post, &$created_id ) {
+	private static function preserve_content( $post ) {
 		if ( ! wp_revisions_enabled( $post ) || self::has_revision_of( $post ) ) {
 			return true;
 		}
@@ -421,7 +413,6 @@ class PatternAbilities {
 		if ( is_wp_error( $revision ) ) {
 			return $revision;
 		}
-		$created_id = (int) $revision;
 		if ( self::has_revision_of( $post ) ) {
 			return true;
 		}
@@ -516,8 +507,9 @@ class PatternAbilities {
 	 * @return void
 	 */
 	private static function apply_revision_limit( $post ) {
+		// 0 はリビジョンが無効、負の数は無制限。どちらも削除しない.
 		$keep = wp_revisions_to_keep( $post );
-		if ( $keep < 0 ) {
+		if ( $keep < 1 ) {
 			return;
 		}
 		$revisions = wp_get_post_revisions( $post->ID, array( 'order' => 'ASC' ) );
@@ -536,38 +528,98 @@ class PatternAbilities {
 	/**
 	 * 保存の直前に、パターンを読み直して編集の可否と AI の許可を確かめ直す.
 	 *
-	 * @param \WP_Post             $before 最初に読んだパターン.
-	 * @param bool                 $synced 最初に読んだ同期の有無.
-	 * @param array<string, mixed> $input  道具の入力.
-	 * @return \WP_Post|\WP_Error 読み直したパターン。状態・同期の設定・本文が変わっていた場合や、許可が無い場合はエラー.
+	 * @param \WP_Post             $before     最初に読んだパターン.
+	 * @param bool                 $synced     最初に読んだ同期の有無.
+	 * @param bool                 $unfiltered 最初に確かめた unfiltered_html の有無.
+	 * @param array<string, mixed> $input      道具の入力.
+	 * @return \WP_Post|\WP_Error 読み直したパターン。状態・同期の設定・本文・unfiltered_html の有無が変わっていた場合や、許可が無い場合はエラー.
 	 */
-	private static function recheck_before_save( $before, $synced, $input ) {
-		// 別のリクエストの変更を拾えるように、キャッシュを捨てる.
+	private static function recheck_before_save( $before, $synced, $unfiltered, $input ) {
 		$user_id = get_current_user_id();
-		wp_cache_delete( $before->ID, 'posts' );
-		wp_cache_delete( $before->ID, 'post_meta' );
-		wp_cache_delete( $user_id, 'users' );
-		wp_cache_delete( $user_id, 'user_meta' );
+		self::forget_cached_values( $before->ID, $user_id );
 
 		$post = get_post( $before->ID );
 		if ( ! $post || $post->post_status !== $before->post_status || self::is_synced( $post->ID ) !== $synced || $post->post_content !== $before->post_content ) {
-			return AbilityCategory::vk_ai_connector_core_error(
-				'pattern_changed',
-				sprintf(
-					/* translators: %d: pattern ID. */
-					__( 'The pattern %d was changed while it was being rewritten, so it was not rewritten. Call get-pattern to read it again, then retry.', 'vk-ai-connector-core' ),
-					$before->ID
-				),
-				409
-			);
+			return self::get_changed_error( $before->ID );
 		}
 		// 現在のユーザーのオブジェクトはリクエスト開始時の権限を持つため、作り直して判定する.
-		$editable = self::get_editable_pattern( $post->ID, new \WP_User( $user_id ) );
+		$user     = self::get_reloaded_user( $user_id );
+		$editable = self::get_editable_pattern( $post->ID, $user );
 		if ( is_wp_error( $editable ) ) {
 			return $editable;
 		}
+		if ( $user->has_cap( 'unfiltered_html' ) !== $unfiltered ) {
+			return self::get_changed_error( $before->ID );
+		}
 		$allowed = AiPermissions::check_items( $user_id, AiPermissions::items_for_ability( self::UPDATE_ABILITY, $input ) );
 		return true === $allowed ? $editable : $allowed;
+	}
+
+	/**
+	 * 別のリクエストが DB に保存した変更を読めるように、判定に使う値のキャッシュを捨てる.
+	 *
+	 * プラグインがメモリ上で登録した値（フィルター・テンプレート・権限）は対象にしない.
+	 *
+	 * @param int $post_id パターンの ID.
+	 * @param int $user_id 接続ユーザーの ID.
+	 * @return void
+	 */
+	private static function forget_cached_values( $post_id, $user_id ) {
+		global $wpdb;
+		wp_cache_delete( $post_id, 'posts' );
+		wp_cache_delete( $post_id, 'post_meta' );
+		wp_cache_delete( $user_id, 'users' );
+		wp_cache_delete( $user_id, 'user_meta' );
+
+		// 自動読み込みのオプションはまとめて、そうでないものは 1 件ずつキャッシュされる.
+		$options = array( 'alloptions', 'notoptions', $wpdb->get_blog_prefix() . 'user_roles', 'stylesheet', 'template', 'stylesheet_root', 'template_root', 'widget_block', 'wp_page_for_privacy_policy' );
+		foreach ( $options as $option ) {
+			wp_cache_delete( $option, 'options' );
+		}
+		if ( is_multisite() ) {
+			$network_id = get_current_network_id();
+			wp_cache_delete( $network_id . ':site_admins', 'site-options' );
+			wp_cache_delete( $network_id . ':notoptions', 'site-options' );
+		}
+	}
+
+	/**
+	 * 保存されているロールの権限定義から、ユーザーを作り直す.
+	 *
+	 * 読み込み済みのロールは同じリクエストのほかの処理が使うため、複製を読み直して使い、終わったら元に戻す.
+	 *
+	 * @param int $user_id ユーザーの ID.
+	 * @return \WP_User 作り直したユーザー.
+	 */
+	private static function get_reloaded_user( $user_id ) {
+		$loaded_roles = wp_roles();
+		// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited -- 本体の WP_User は wp_roles() から権限を作るため、一時的に差し替える.
+		$GLOBALS['wp_roles'] = clone $loaded_roles;
+		try {
+			$GLOBALS['wp_roles']->for_site();
+			return new \WP_User( $user_id );
+		} finally {
+			$GLOBALS['wp_roles'] = $loaded_roles;
+		}
+		// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
+	}
+
+	/**
+	 * 書き換えの途中で変更があった場合のエラーを返す.
+	 *
+	 * @param int $post_id パターンの ID.
+	 * @return \WP_Error エラー.
+	 */
+	private static function get_changed_error( $post_id ) {
+		return AbilityCategory::vk_ai_connector_core_error(
+			'pattern_changed',
+			sprintf(
+				/* translators: %d: pattern ID. */
+				__( 'The pattern %d was changed while it was being rewritten, so it was not rewritten. Call get-pattern to read it again, then retry.', 'vk-ai-connector-core' ),
+				$post_id
+			),
+			409
+		);
 	}
 
 	/**
