@@ -167,6 +167,58 @@ class DiagnosticsRest {
 				),
 			)
 		);
+		register_rest_route(
+			'vk-ai-connector-core/v1',
+			'/diagnostics/authorization',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( self::class, 'vk_ai_connector_core_handle_diagnostics_authorization' ),
+				'permission_callback' => array( self::class, 'vk_ai_connector_core_can_run_diagnostics' ),
+				'args'                => array(
+					'observations' => array(
+						'required' => true,
+						'type'     => 'object',
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * 画面を開いたときの自動の確認: ログイン情報（Authorization）が届いているかだけを判定して返す.
+	 *
+	 * 「前回の結果」は保存しない（一部の項目だけの確認で、利用者が実行した診断の結果を上書きしないため）.
+	 *
+	 * @param \WP_REST_Request $request リクエスト.
+	 * @return \WP_REST_Response status を持つ結果。warning のときだけ message・action・link も持つ.
+	 * @internal
+	 */
+	public static function vk_ai_connector_core_handle_diagnostics_authorization( $request ) {
+		// 送られた結果を整えて、ログイン情報の項目だけを判定する.
+		$observations = self::vk_ai_connector_core_sanitize_diagnostic_observations( $request->get_param( 'observations' ) );
+		$item         = \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsChecks::vk_ai_connector_core_check_authorization(
+			isset( $observations['endpoint_token'] ) ? $observations['endpoint_token'] : null,
+			isset( $observations['endpoint_anonymous'] ) ? $observations['endpoint_anonymous'] : null,
+			\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_get_connect_address()
+		);
+
+		// 届いていないと分かったときだけ、画面に出す文を返す.
+		if ( 'warning' !== $item['status'] ) {
+			return new \WP_REST_Response( array( 'status' => $item['status'] ) );
+		}
+		return new \WP_REST_Response(
+			array(
+				'status'  => $item['status'],
+				'message' => \VektorInc\AiConnectorCore\OAuth\OauthConsentText::vk_ai_connector_core_join_sentences(
+					array(
+						$item['problem'],
+						__( 'AI will fail to connect in this state.', 'vk-ai-connector-core' ),
+					)
+				),
+				'action'  => $item['action'],
+				'link'    => $item['link'],
+			)
+		);
 	}
 
 	/**

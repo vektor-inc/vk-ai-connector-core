@@ -33,6 +33,41 @@ class DiagnosticsSection {
 	}
 
 	/**
+	 * 画面を開いたときに、ログイン情報（Authorization）の確認を自動で実行するかを返す.
+	 *
+	 * パーマリンクが「基本」のときは実行しない（「基本以外を選ぶ」注意が出ていて、「何も変えずに保存」の案内と食い違うため）.
+	 *
+	 * @return bool 診断を実行できる権限があり、パーマリンクが「基本」でなければ true.
+	 * @internal
+	 */
+	public static function vk_ai_connector_core_should_auto_check_authorization() {
+		return \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsRest::vk_ai_connector_core_can_run_diagnostics()
+			&& ! \VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_is_plain_permalink( get_option( 'permalink_structure' ) );
+	}
+
+	/**
+	 * 自動の確認の警告を差し込む、空の領域を表示する。自動の確認をしないときは何も出さない.
+	 *
+	 * 読み上げに伝わるように、警告が入る前から role="alert" の領域を置いておく.
+	 *
+	 * @param bool $with_diagnose_link 警告と一緒に出す、接続の診断へのリンクの雛形を持たせるか（画面に他の注意が無いとき true）.
+	 * @return void
+	 * @internal
+	 */
+	public static function vk_ai_connector_core_render_authorization_warning_slot( $with_diagnose_link ) {
+		if ( ! self::vk_ai_connector_core_should_auto_check_authorization() ) {
+			return;
+		}
+		?>
+		<div id="vk-ai-connector-core-authorization-warning" role="alert">
+			<?php if ( $with_diagnose_link ) : ?>
+			<template><p class="vk-ai-connector-core-warnings-link"><?php echo wp_kses( self::vk_ai_connector_core_get_diagnose_link_sentence(), array( 'a' => array( 'href' => array() ) ) ); ?></p></template>
+			<?php endif; ?>
+		</div>
+		<?php
+	}
+
+	/**
 	 * 診断の画面用の CSS と JavaScript を、管理者にだけ読み込む.
 	 *
 	 * 画面用の connections.js（コピーのボタン）の後に読み込む.
@@ -62,13 +97,15 @@ class DiagnosticsSection {
 			'vk-ai-connector-core-diagnostics',
 			'vkAiConnectorCoreDiagnostics',
 			array(
-				'evaluateUrl' => rest_url( 'vk-ai-connector-core/v1/diagnostics/evaluate' ),
-				'nonce'       => wp_create_nonce( 'wp_rest' ),
-				'timeoutMs'   => 10000,
-				'probes'      => \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsRest::vk_ai_connector_core_get_diagnostic_probes( \VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_get_oauth_issuer() ),
-				'items'       => $titles,
-				'last'        => \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsRest::vk_ai_connector_core_get_last_diagnostics(),
-				'i18n'        => array(
+				'evaluateUrl'      => rest_url( 'vk-ai-connector-core/v1/diagnostics/evaluate' ),
+				// 自動の確認をしないときは空文字.
+				'authorizationUrl' => self::vk_ai_connector_core_should_auto_check_authorization() ? rest_url( 'vk-ai-connector-core/v1/diagnostics/authorization' ) : '',
+				'nonce'            => wp_create_nonce( 'wp_rest' ),
+				'timeoutMs'        => 10000,
+				'probes'           => \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsRest::vk_ai_connector_core_get_diagnostic_probes( \VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_get_oauth_issuer() ),
+				'items'            => $titles,
+				'last'             => \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsRest::vk_ai_connector_core_get_last_diagnostics(),
+				'i18n'             => array(
 					'run'        => __( 'Run diagnosis', 'vk-ai-connector-core' ),
 					'runAgain'   => __( 'Run diagnosis again', 'vk-ai-connector-core' ),
 					'running'    => __( 'Checking…', 'vk-ai-connector-core' ),

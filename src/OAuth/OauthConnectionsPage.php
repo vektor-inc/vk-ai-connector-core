@@ -434,10 +434,13 @@ class OauthConnectionsPage {
 				<?php foreach ( $warnings as $warning ) : ?>
 					<div class="notice inline notice-<?php echo esc_attr( $warning['type'] ); ?>"><p><?php echo wp_kses( $warning['message'], array( 'a' => array( 'href' => array() ) ) ); ?></p></div>
 				<?php endforeach; ?>
+				<?php \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsSection::vk_ai_connector_core_render_authorization_warning_slot( false ); ?>
 				<?php if ( $is_admin ) : ?>
 				<p class="vk-ai-connector-core-warnings-link"><?php echo wp_kses( \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsSection::vk_ai_connector_core_get_diagnose_link_sentence(), array( 'a' => array( 'href' => array() ) ) ); ?></p>
 				<?php endif; ?>
 			</div>
+		<?php else : ?>
+			<?php \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsSection::vk_ai_connector_core_render_authorization_warning_slot( true ); ?>
 		<?php endif; ?>
 
 		<h2><?php esc_html_e( 'Connect an AI', 'vk-ai-connector-core' ); ?></h2>

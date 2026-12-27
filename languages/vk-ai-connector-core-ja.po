@@ -349,6 +349,9 @@ msgstr "それでも見つからないときは、プラグインかサーバー
 msgid "The login information AI sends (the Authorization header) is not reaching WordPress."
 msgstr "AI が送るログイン情報（Authorization）が、WordPress に届いていません。"
 
+msgid "AI will fail to connect in this state."
+msgstr "このままでは AI の接続に失敗します。"
+
 msgid "Please open the {link} screen and press \"Save Changes\" without changing anything, which rewrites the settings that pass the login information on."
 msgstr "{link}の画面を開き、何も変えずに「変更を保存」を押してください。ログイン情報を渡す設定が書き直されます。"
 

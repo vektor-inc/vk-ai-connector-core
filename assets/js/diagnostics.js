@@ -1,6 +1,7 @@
 /**
  * 「設定 > VK AI Connector」画面: 接続の診断。
  * このブラウザからサイトの入口へ送って確かめ、結果を判定用の REST API へ送って、返ってきた結果を表示する。
+ * 画面を開いたときは、ログイン情報（Authorization）だけを自動で確かめ、届いていなければ画面の上部に警告を出す。
  */
 ( function () {
 	'use strict';
@@ -12,6 +13,9 @@
 	var lastRun = document.getElementById( 'vk-ai-connector-core-diagnose-last' );
 	var copyRow = document.getElementById( 'vk-ai-connector-core-diagnose-copy-row' );
 	var copyField = document.getElementById( 'vk-ai-connector-core-diagnose-copy' );
+	var authorizationSlot = document.getElementById( 'vk-ai-connector-core-authorization-warning' );
+	// 「診断を実行」で届いていると分かったら true。あとから返ってきた自動の確認の警告を出さない。
+	var authorizationDelivered = false;
 	if ( ! data || ! runButton || ! summary || ! list ) {
 		return;
 	}
@@ -172,10 +176,21 @@
 			} );
 	}
 
+	// 指定した確認先へ送り、確認の ID をキーにした観測結果を集める。
+	function observe( targets ) {
+		return Promise.all( targets.map( probe ) ).then( function ( results ) {
+			var observations = {};
+			targets.forEach( function ( target, index ) {
+				observations[ target.id ] = results[ index ];
+			} );
+			return observations;
+		} );
+	}
+
 	// 判定用の REST API へ集めた結果を送り、判定を受け取る。
 	// 判定用の REST API は、サイトのアドレスではなく、この管理画面と同じアドレスに送る（アドレスが違うと、ログインの情報が付かず止められるため）。
-	function evaluate( observations ) {
-		var evaluateUrl = new window.URL( data.evaluateUrl, window.location.href );
+	function evaluate( url, observations ) {
+		var evaluateUrl = new window.URL( url, window.location.href );
 		return window
 			.fetch( window.location.origin + evaluateUrl.pathname + evaluateUrl.search, {
 				method: 'POST',
@@ -199,15 +214,14 @@
 		copyRow.hidden = true;
 		renderList( data.items );
 
-		Promise.all( data.probes.map( probe ) )
-			.then( function ( results ) {
-				var observations = {};
-				data.probes.forEach( function ( target, index ) {
-					observations[ target.id ] = results[ index ];
-				} );
-				return evaluate( observations );
+		observe( data.probes )
+			.then( function ( observations ) {
+				return evaluate( data.evaluateUrl, observations );
 			} )
-			.then( renderResult )
+			.then( function ( result ) {
+				renderResult( result );
+				hideAuthorizationWarningIfDelivered( result );
+			} )
 			// 判定の取得に失敗したときは、画面にエラーを出して、もう一度押せる状態に戻す。
 			.catch( function () {
 				list.hidden = true;
@@ -222,6 +236,54 @@
 			} );
 	}
 
+	// 画面の上部に、ログイン情報が届いていない警告を出す。warning 以外の判定では何も出さない。
+	function showAuthorizationWarning( result ) {
+		if ( 'warning' !== result.status || authorizationDelivered ) {
+			return;
+		}
+		var notice = createElement( 'div', 'notice inline notice-warning' );
+		notice.appendChild( createElement( 'p', '', result.message ) );
+		var action = createElement( 'p' );
+		appendAction( action, result.action, result.link );
+		notice.appendChild( action );
+
+		// 画面に他の注意が無いときは、注意の囲みと接続の診断へのリンクも一緒に作る。
+		var template = authorizationSlot.querySelector( 'template' );
+		if ( ! template ) {
+			authorizationSlot.appendChild( notice );
+			return;
+		}
+		var wrapper = createElement( 'div', 'vk-ai-connector-core-warnings' );
+		wrapper.appendChild( notice );
+		wrapper.appendChild( template.content.cloneNode( true ) );
+		authorizationSlot.appendChild( wrapper );
+	}
+
+	// 「診断を実行」の結果でログイン情報が届いていたら、上部の自動の警告を消す。
+	function hideAuthorizationWarningIfDelivered( result ) {
+		var delivered = result.items.some( function ( item ) {
+			return 'authorization' === item.id && 'ok' === item.status;
+		} );
+		if ( delivered && authorizationSlot ) {
+			authorizationDelivered = true;
+			authorizationSlot.textContent = '';
+		}
+	}
+
+	// ログイン情報（Authorization）の判定に使う 2 つだけを送って確かめる。
+	function autoCheckAuthorization() {
+		var targets = data.probes.filter( function ( target ) {
+			return 'endpoint_anonymous' === target.id || 'endpoint_token' === target.id;
+		} );
+		observe( targets )
+			.then( function ( observations ) {
+				return evaluate( data.authorizationUrl, observations );
+			} )
+			.then( showAuthorizationWarning )
+			// 利用者が操作していない確認なので、失敗しても画面にもコンソールにも何も出さない（原因は「診断を実行」で確かめられる）。
+			.catch( function () {} );
+	}
+
 	runButton.addEventListener( 'click', run );
 	// 幅が変わると折り返しが変わるので、見えているときは高さを合わせ直す。
 	window.addEventListener( 'resize', function () {
@@ -233,5 +295,9 @@
 	// 前回の結果があれば、最初から表示する。
 	if ( data.last ) {
 		renderResult( data.last );
+	}
+
+	if ( authorizationSlot && data.authorizationUrl ) {
+		autoCheckAuthorization();
 	}
 } )();
