@@ -815,12 +815,17 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 				load_textdomain( 'vk-ai-connector-core', \VektorInc\AiConnectorCore\Core::root_path() . 'languages/vk-ai-connector-core-ja.mo' );
 			}
 
-			// 画面の出力を取り、言語の切り替えは必ず戻す.
+			// 画面の出力を取り、出力バッファと言語の切り替えは必ず戻す.
+			$buffer_level = ob_get_level();
 			try {
 				ob_start();
 				\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_connections_page();
 				$html = ob_get_clean();
 			} finally {
+				// 描画が例外で止まると出力バッファが残り、後続テストの出力に混ざるため閉じる.
+				while ( ob_get_level() > $buffer_level ) {
+					ob_end_clean();
+				}
 				remove_filter( 'locale', $locale_filter );
 				unload_textdomain( 'vk-ai-connector-core' );
 			}
