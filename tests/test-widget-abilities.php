@@ -32,13 +32,21 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 	private $original_directories;
 
 	/**
+	 * 元の登録済みウィジェットエリア。
+	 *
+	 * @var array
+	 */
+	private $original_sidebars;
+
+	/**
 	 * クラシックテーマとウィジェットエリアを用意する。
 	 *
 	 * @return void
 	 */
 	public function set_up() {
 		parent::set_up();
-		global $wp_theme_directories, $_wp_sidebars_widgets, $wp_rest_server;
+		global $wp_theme_directories, $_wp_sidebars_widgets, $wp_rest_server, $wp_registered_sidebars;
+		$this->original_sidebars = $wp_registered_sidebars;
 		// 本体はサーバーごとに 1 回だけ配置を整理するため、テストごとに作り直す.
 		$wp_rest_server             = null;
 		$this->original_theme       = get_stylesheet();
@@ -77,9 +85,8 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 	 * @return void
 	 */
 	public function tear_down() {
-		global $wp_theme_directories, $_wp_sidebars_widgets;
-		unregister_sidebar( self::AREA );
-		unregister_sidebar( self::OTHER );
+		global $wp_theme_directories, $_wp_sidebars_widgets, $wp_registered_sidebars;
+		$wp_registered_sidebars = $this->original_sidebars;
 		remove_all_filters( 'rest_pre_dispatch' );
 		switch_theme( $this->original_theme );
 		$wp_theme_directories = $this->original_directories;
@@ -2652,6 +2659,107 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 			$this->assertSame( $mods, get_option( 'theme_mods_' . get_stylesheet() ), $case );
 			if ( '移動の照合の読み取り失敗' !== $case ) {
 				$this->assertSame( $before, $this->database_placement(), $case );
+			}
+		}
+		remove_theme_mod( 'sidebars_widgets' );
+	}
+
+	/**
+	 * 表示中の配置を先に保存するのは、以前の配置の記録から表示しているウィジェットだけ（issue #78）。
+	 *
+	 * @return void
+	 */
+	public function test_delete_widget_saves_first_only_for_recorded_widget() {
+		global $wpdb, $wp_registered_sidebars;
+		$reject_option = static function ( $value, $old_value ) {
+			return $old_value;
+		};
+		$reject_rest   = static function ( $result, $server, $request ) {
+			return 'DELETE' === $request->get_method() ? new WP_Error( 'vkac_fail', 'Delete refused.' ) : $result;
+		};
+		$break         = static function ( $query ) {
+			$is_write = 0 === strpos( $query, 'UPDATE' ) && false !== strpos( $query, "'sidebars_widgets'" );
+			return $is_write ? self::broken_query( $query, false ) : $query;
+		};
+		// 登録エリアの構成と、置かれているエリア ID.
+		$layouts = array(
+			'single' => array( self::AREA, 'vkac-gone' ),
+			'mapped' => array( 'vkac-footer', 'old-bottom' ),
+		);
+		$cases   = array(
+			'rest'   => 'vkac_fail',
+			'filter' => 'vk_ai_connector_core_widget_not_moved',
+			'write'  => 'vk_ai_connector_core_widget_not_moved',
+			'read'   => 'vk_ai_connector_core_widget_not_moved',
+			'none'   => '',
+		);
+		foreach ( $layouts as $layout => list( $area_id, $old_area ) ) {
+			foreach ( array( 'no_record', 'other_record', 'target_record' ) as $record ) {
+				foreach ( $cases as $case => $code ) {
+					$label = "$layout / $record / $case";
+					remove_theme_mod( 'sidebars_widgets' );
+					// このテストのエリアだけを登録する.
+					$wp_registered_sidebars = array();
+					register_sidebar( array( 'id' => self::AREA ) );
+					$id = $this->add( $this->paragraph( 'target' ) )[0];
+					if ( 'single' === $layout ) {
+						$sidebars = array( 'wp_inactive_widgets' => array() );
+					} else {
+						register_sidebar( array( 'id' => self::OTHER ) );
+						register_sidebar( array( 'id' => $area_id ) );
+						$sidebars = array(
+							'wp_inactive_widgets' => array(),
+							self::AREA            => array(),
+							self::OTHER           => array(),
+							$area_id              => array(),
+						);
+					}
+					$sidebars[ $old_area ] = array( $id );
+					wp_set_sidebars_widgets( $sidebars );
+					if ( 'no_record' !== $record ) {
+						$this->set_record( array( $area_id => 'target_record' === $record ? array( $id ) : array() ) );
+					}
+					$GLOBALS['wp_rest_server'] = null;
+					$before                    = $this->database_state();
+
+					$stop     = null;
+					$suppress = $wpdb->suppress_errors();
+					if ( 'rest' === $case ) {
+						add_filter( 'rest_pre_dispatch', $reject_rest, 10, 3 );
+					} elseif ( 'filter' === $case ) {
+						add_filter( 'pre_update_option_sidebars_widgets', $reject_option, 10, 2 );
+					} elseif ( 'write' === $case ) {
+						add_filter( 'query', $break );
+					} elseif ( 'read' === $case ) {
+						$stop = $this->fail_read_after( 'sidebars_widgets', 'rest_request_before_callbacks', 'DELETE' );
+					}
+					$result = $this->run_tool( 'delete-widget', array( 'widget_id' => $id ) );
+					remove_filter( 'rest_pre_dispatch', $reject_rest );
+					remove_filter( 'pre_update_option_sidebars_widgets', $reject_option );
+					remove_filter( 'query', $break );
+					$wpdb->suppress_errors( $suppress );
+					if ( $stop ) {
+						$stop();
+					}
+
+					if ( '' !== $code ) {
+						$this->assertSame( $code, $this->error_code( $result ), $label );
+						$this->assertSame( $before, $this->database_state(), $label );
+						continue;
+					}
+					$this->assertNotWPError( $result, $label );
+					$this->assertSame( $area_id, $result['previous_area_id'], $label );
+					// 使用停止中だけにあり、整理をやり直しても戻らない.
+					wp_get_sidebars_widgets();
+					retrieve_widgets();
+					$placed = array_filter(
+						$this->database_placement(),
+						static function ( $ids ) use ( $id ) {
+							return is_array( $ids ) && in_array( $id, $ids, true );
+						}
+					);
+					$this->assertSame( array( 'wp_inactive_widgets' ), array_keys( $placed ), $label );
+				}
 			}
 		}
 		remove_theme_mod( 'sidebars_widgets' );

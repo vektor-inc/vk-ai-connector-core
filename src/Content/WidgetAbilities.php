@@ -457,8 +457,14 @@ class WidgetAbilities {
 			return AbilityCategory::vk_ai_connector_core_error( 'inactive_widget_delete', __( 'This widget is already in Inactive Widgets, so nothing was deleted.', 'vk-ai-connector-core' ) );
 		}
 
-		// 以前の配置の記録から表示しているウィジェットは、表示中の配置を先に保存する.
-		if ( ! array_filter( self::areas_of( $stored, $widget['id'] ), array( __CLASS__, 'is_area' ) ) ) {
+		// 表示中の配置を先に保存するのは、以前の配置の記録から表示しているウィジェット（保存値では使用停止中か、どこにも無い）だけ.
+		$non_inactive_areas = array_filter(
+			self::areas_of( $stored, $widget['id'] ),
+			static function ( $area_id ) {
+				return self::INACTIVE_AREA !== $area_id && 0 !== strpos( $area_id, 'orphaned_widgets' );
+			}
+		);
+		if ( ! $non_inactive_areas ) {
 			$stored = self::save_shown_placement( $stored, $widget['id'] );
 			if ( is_wp_error( $stored ) ) {
 				return $stored;
@@ -530,6 +536,7 @@ class WidgetAbilities {
 	 * 本体 REST API で、ウィジェットを使用停止中へ移す。
 	 *
 	 * 移動を保存する値の対象が使用停止中だけに無い場合は、書き込まない。
+	 * このチェックで確かめるのは、ここまでに渡された値だけ。移動の最後の結果は、呼び出し元が DB の保存値で判定する。
 	 *
 	 * @param string $widget_id ウィジェット ID.
 	 * @return array|\WP_Error 本体の応答。
