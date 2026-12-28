@@ -1267,8 +1267,11 @@ msgstr "サイトの管理者にデータベースの確認を依頼してくだ
 msgid "The record of the previous widget placement could not be updated."
 msgstr "以前のウィジェット配置の記録を更新できませんでした。"
 
-msgid "The widget was not removed."
-msgstr "ウィジェットは外していません。"
+msgid "The widget was moved to Inactive Widgets."
+msgstr "ウィジェットは「使用停止中のウィジェット」へ移しました。"
+
+msgid "The widget may return to its previous widget area."
+msgstr "ウィジェットが以前のウィジェットエリアに戻る可能性があります。"
 
 #, php-format
 msgid "Whether the change to the widget %s was saved could not be checked."
@@ -1279,7 +1282,7 @@ msgstr "やり直す前に、WordPress 管理画面の「外観 > ウィジェ�
 
 #, php-format
 msgid "Whether these widgets were saved could not be checked: %s."
-msgstr "次のウィジェットが保存されたかを確かめられませんでした: %s"
+msgstr "次のウィジェットが保存されたかを確かめられませんでした: %s。"
 
 msgid "The new widget was not placed in the widget area."
 msgstr "新しいウィジェットはウィジェットエリアに配置されませんでした。"

@@ -324,12 +324,6 @@ class WidgetAbilities {
 	 * @return array|\WP_Error 追加したウィジェットまたはエラー。
 	 */
 	private static function append_blocks( $area_id, $blocks ) {
-		// 本体はウィジェット取得時に配置を整理するため、追加の前に一度読み込む.
-		$current = self::request( 'GET', '/wp/v2/widgets', array( 'sidebar' => $area_id ) );
-		if ( is_wp_error( $current ) ) {
-			return $current;
-		}
-
 		$added       = array();
 		$unconfirmed = array();
 		$error       = null;
@@ -381,8 +375,8 @@ class WidgetAbilities {
 	 */
 	public static function update_widget( $input ) {
 		return self::run_exclusively(
-			static function () use ( $input ) {
-				return self::replace_block( $input );
+			static function ( $placement ) use ( $input ) {
+				return self::replace_block( $input, $placement );
 			}
 		);
 	}
@@ -390,10 +384,11 @@ class WidgetAbilities {
 	/**
 	 * 対象と本文を確かめて、ブロックウィジェット 1 個を書き換える。
 	 *
-	 * @param array $input 入力.
+	 * @param array $input     入力.
+	 * @param array $placement 整理後の配置.
 	 * @return array|\WP_Error 保存後の内容またはエラー。
 	 */
-	private static function replace_block( $input ) {
+	private static function replace_block( $input, $placement ) {
 		$widget = self::find_widget( $input['widget_id'] );
 		if ( is_wp_error( $widget ) ) {
 			return $widget;
@@ -410,18 +405,14 @@ class WidgetAbilities {
 			return AbilityCategory::vk_ai_connector_core_error( 'multiple_widget_blocks', __( 'A block widget can contain only one top-level block; add the other blocks with add-widget-blocks.', 'vk-ai-connector-core' ) );
 		}
 
-		// 書き換えでは配置が変わらないため、保存の前に読んだエリアを返す.
-		$area_id = self::stored_area( $widget['id'] );
-		if ( is_wp_error( $area_id ) ) {
-			return $area_id;
-		}
 		$content = self::update_block_content( $widget['id'], $blocks[0] );
 		if ( is_wp_error( $content ) ) {
 			return $content;
 		}
 		return array(
 			'id'      => $widget['id'],
-			'area_id' => $area_id,
+			// 配置は保存しないため、取得の道具と同じ整理後のエリアを返す.
+			'area_id' => self::area_of( $placement, $widget['id'] ),
 			'content' => $content,
 		);
 	}
@@ -434,35 +425,28 @@ class WidgetAbilities {
 	 */
 	public static function delete_widget( $input ) {
 		return self::run_exclusively(
-			static function () use ( $input ) {
-				return self::deactivate_widget( $input );
+			static function ( $placement ) use ( $input ) {
+				return self::deactivate_widget( $input, $placement );
 			}
 		);
 	}
 
 	/**
-	 * 対象を使用停止中へ移し、保存値で確かめる。
+	 * 対象を使用停止中へ移し、保存値で確かめてから、以前の配置の記録を除く。
 	 *
-	 * @param array $input 入力.
+	 * @param array $input     入力.
+	 * @param array $placement 整理後の配置.
 	 * @return array|\WP_Error 移動の結果またはエラー。
 	 */
-	private static function deactivate_widget( $input ) {
+	private static function deactivate_widget( $input, $placement ) {
 		$widget = self::find_widget( $input['widget_id'] );
 		if ( is_wp_error( $widget ) ) {
 			return $widget;
 		}
-		// 移動元は、呼び出しの前に保存値で控える.
-		$previous = self::stored_area( $widget['id'] );
-		if ( is_wp_error( $previous ) ) {
-			return $previous;
-		}
-		if ( self::INACTIVE_AREA === $widget['sidebar'] || self::INACTIVE_AREA === $previous ) {
+		// 移動元は、取得の道具と同じ整理後の配置で決める.
+		$previous = self::area_of( $placement, $widget['id'] );
+		if ( self::INACTIVE_AREA === $previous ) {
 			return AbilityCategory::vk_ai_connector_core_error( 'inactive_widget_delete', __( 'This widget is already in Inactive Widgets, so nothing was deleted.', 'vk-ai-connector-core' ) );
-		}
-		// 次の配置の整理で元のエリアに戻らないように、以前の配置の記録から先に除く.
-		$forgotten = self::forget_previous_placement( $widget['id'] );
-		if ( is_wp_error( $forgotten ) ) {
-			return $forgotten;
 		}
 
 		// force を渡すと完全に削除されるため、引数なしで呼ぶ.
@@ -485,6 +469,21 @@ class WidgetAbilities {
 			}
 			return AbilityCategory::vk_ai_connector_core_error( 'widget_not_moved', __( 'The widget was not moved to Inactive Widgets; check the widget area before trying again.', 'vk-ai-connector-core' ), 500 );
 		}
+		// 移動が拒否されたときに記録だけが消えないように、移動を確かめた後で除く.
+		if ( ! self::forget_previous_placement( $widget['id'] ) ) {
+			return AbilityCategory::vk_ai_connector_core_error(
+				'widget_record_not_updated',
+				OauthConsentText::vk_ai_connector_core_join_sentences(
+					array(
+						__( 'The widget was moved to Inactive Widgets.', 'vk-ai-connector-core' ),
+						__( 'The record of the previous widget placement could not be updated.', 'vk-ai-connector-core' ),
+						__( 'The widget may return to its previous widget area.', 'vk-ai-connector-core' ),
+						__( 'Check Appearance > Widgets in the WordPress admin screen before you try again.', 'vk-ai-connector-core' ),
+					)
+				),
+				500
+			);
+		}
 		return array(
 			'id'               => $widget['id'],
 			'area_id'          => self::INACTIVE_AREA,
@@ -499,13 +498,13 @@ class WidgetAbilities {
 	 * 記録は別のテーマに切り替えるときに今の配置で作り直されるため、今のテーマの記録だけを変える。
 	 *
 	 * @param string $widget_id ウィジェット ID.
-	 * @return true|\WP_Error 記録に残っていなければ true。読めないか保存できなければエラー。
+	 * @return bool 記録に残っていなければ true。読めないか、保存を確かめられなければ false。
 	 */
 	private static function forget_previous_placement( $widget_id ) {
 		$name = 'theme_mods_' . get_option( 'stylesheet' );
 		$mods = self::stored_option( $name );
 		if ( is_wp_error( $mods ) ) {
-			return $mods;
+			return false;
 		}
 		$record = $mods['sidebars_widgets']['data'] ?? null;
 		if ( ! is_array( $record ) ) {
@@ -524,19 +523,7 @@ class WidgetAbilities {
 		$mods['sidebars_widgets']['data'] = $next;
 		update_option( $name, $mods );
 		$saved = self::stored_option( $name );
-		if ( ! is_wp_error( $saved ) && ( $saved['sidebars_widgets']['data'] ?? null ) === $next ) {
-			return true;
-		}
-		return AbilityCategory::vk_ai_connector_core_error(
-			'widget_record_not_updated',
-			OauthConsentText::vk_ai_connector_core_join_sentences(
-				array(
-					__( 'The record of the previous widget placement could not be updated.', 'vk-ai-connector-core' ),
-					__( 'The widget was not removed.', 'vk-ai-connector-core' ),
-				)
-			),
-			500
-		);
+		return ! is_wp_error( $saved ) && ( $saved['sidebars_widgets']['data'] ?? null ) === $next;
 	}
 
 	/**
@@ -1139,22 +1126,36 @@ class WidgetAbilities {
 		global $wpdb;
 
 		$suppress = $wpdb->suppress_errors();
-		$row      = $wpdb->get_row( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s LIMIT 1", $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- 保存値そのものを確かめるため.
-		$failed   = '' !== $wpdb->last_error;
+		$count    = $wpdb->query( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s LIMIT 1", $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- 保存値そのものを確かめるため.
 		$wpdb->suppress_errors( $suppress );
-		$value = $row ? maybe_unserialize( $row->option_value ) : array();
-		if ( ! $failed && is_array( $value ) ) {
-			return $value;
+		// 接続できない場合は last_error が空のことがあるため、戻り値で判定する（失敗時は前の結果が残る）.
+		if ( false !== $count ) {
+			$value = $count ? maybe_unserialize( $wpdb->last_result[0]->option_value ) : array();
+			if ( is_array( $value ) ) {
+				return $value;
+			}
 		}
-		return AbilityCategory::vk_ai_connector_core_error(
-			'widgets_unreadable',
+		return self::nothing_saved_error( 'widgets_unreadable', __( 'The saved widget data could not be read.', 'vk-ai-connector-core' ), 500 );
+	}
+
+	/**
+	 * 理由の文に「何も保存していません」を続けたエラーを返す。
+	 *
+	 * @param string $code   エラーコード.
+	 * @param string $reason 理由の文.
+	 * @param int    $status HTTP ステータス.
+	 * @return \WP_Error エラー。データの reason に理由の文だけを持つ。
+	 */
+	private static function nothing_saved_error( $code, $reason, $status = 400 ) {
+		return new \WP_Error(
+			'vk_ai_connector_core_' . $code,
 			OauthConsentText::vk_ai_connector_core_join_sentences(
-				array(
-					__( 'The saved widget data could not be read.', 'vk-ai-connector-core' ),
-					__( 'Nothing was saved.', 'vk-ai-connector-core' ),
-				)
+				array( $reason, __( 'Nothing was saved.', 'vk-ai-connector-core' ) )
 			),
-			500
+			array(
+				'status' => $status,
+				'reason' => $reason,
+			)
 		);
 	}
 
@@ -1184,7 +1185,7 @@ class WidgetAbilities {
 	/**
 	 * ウィジェットの変更を、サイト単位で 1 件ずつ、最新の状態から行う。
 	 *
-	 * @param callable $operation 変更の処理.
+	 * @param callable $operation 整理後の配置を受け取る変更の処理.
 	 * @return array|\WP_Error 処理の結果またはエラー。
 	 */
 	private static function run_exclusively( $operation ) {
@@ -1221,8 +1222,16 @@ class WidgetAbilities {
 			);
 		}
 		try {
-			$prepared = self::prepare_saved_state();
-			return is_wp_error( $prepared ) ? $prepared : $operation();
+			$state = self::prepare_saved_state();
+			if ( is_wp_error( $state ) ) {
+				return $state;
+			}
+			return self::with_restored_widgets(
+				$state,
+				static function () use ( $operation, $state ) {
+					return $operation( $state['cleaned'] );
+				}
+			);
 		} finally {
 			NamedLock::release( $lock );
 		}
@@ -1250,9 +1259,9 @@ class WidgetAbilities {
 	/**
 	 * 排他を取る前に読み込んだ値を捨て、変更の土台になる状態を整える。
 	 *
-	 * 本体の配置の整理で保存が必要な分は、ここで保存値に対して行う。
+	 * 失敗する操作で配置が変わらないように、ここでは何も保存しない。
 	 *
-	 * @return true|\WP_Error 整えば true。保存値が読めなければエラー。
+	 * @return array|\WP_Error 保存されている配置（stored）と整理案（cleaned）。保存値が読めなければエラー。
 	 */
 	private static function prepare_saved_state() {
 		global $wp_widget_factory, $_wp_sidebars_widgets;
@@ -1267,16 +1276,48 @@ class WidgetAbilities {
 		if ( is_wp_error( $registered ) ) {
 			return $registered;
 		}
-		$sidebars = self::stored_option( 'sidebars_widgets' );
-		if ( is_wp_error( $sidebars ) ) {
+		$stored = self::stored_option( 'sidebars_widgets' );
+		if ( is_wp_error( $stored ) ) {
+			return $stored;
+		}
+		unset( $stored['array_version'] );
+		return array(
+			'stored'  => $stored,
+			'cleaned' => self::cleaned_placement( $stored ),
+		);
+	}
+
+	/**
+	 * 保存値のどのエリアにも無く、整理で現れるウィジェットを、処理の間だけ配置に足して見せる。
+	 *
+	 * 取得の道具に出るウィジェットを、本体 REST API でも扱えるようにする。
+	 * 整理後の値の全体を見せると、表示用のフィルターが隠した分まで現れるため、足すのはこの分だけにする。
+	 *
+	 * @param array    $state     保存されている配置（stored）と整理案（cleaned）.
+	 * @param callable $operation 変更の処理.
+	 * @return mixed 処理の結果。
+	 */
+	private static function with_restored_widgets( $state, $operation ) {
+		$placed   = array_merge( array(), ...array_values( array_filter( $state['stored'], 'is_array' ) ) );
+		$restored = array();
+		foreach ( array_filter( $state['cleaned'], 'is_array' ) as $area_id => $widget_ids ) {
+			$restored[ $area_id ] = array_diff( $widget_ids, $placed );
+		}
+		$restored = array_filter( $restored );
+		$view     = static function ( $sidebars ) use ( $restored ) {
+			foreach ( $restored as $area_id => $widget_ids ) {
+				$current              = (array) ( $sidebars[ $area_id ] ?? array() );
+				$sidebars[ $area_id ] = array_merge( $current, array_values( array_diff( $widget_ids, $current ) ) );
+			}
 			return $sidebars;
+		};
+
+		add_filter( 'sidebars_widgets', $view, PHP_INT_MIN );
+		try {
+			return $operation();
+		} finally {
+			remove_filter( 'sidebars_widgets', $view, PHP_INT_MIN );
 		}
-		unset( $sidebars['array_version'] );
-		$cleaned = self::cleaned_placement( $sidebars );
-		if ( $cleaned !== $sidebars ) {
-			wp_set_sidebars_widgets( $cleaned );
-		}
-		return true;
 	}
 
 	/**
@@ -1397,7 +1438,8 @@ class WidgetAbilities {
 	/**
 	 * 対象の移動を保存するときの配置を、保存値を土台にして組み立てる。
 	 *
-	 * 本体は表示用に絞られることがある値を土台に配置の全体を保存するため、対象の移動だけを保存値に適用する。
+	 * 本体は表示用に絞られることがある値を土台に配置の全体を保存するため、保存値の整理と対象の移動だけを適用する。
+	 * 整理は別に保存せず、この書き込みに含める。
 	 *
 	 * @param mixed    $value     本体が保存しようとした配置.
 	 * @param mixed    $old_value 本体が読み取った現在の配置.
@@ -1419,7 +1461,8 @@ class WidgetAbilities {
 		if ( ! is_array( $stored ) ) {
 			return $old_value;
 		}
-		$next                  = self::moved_placement( $stored, $widget_id, $area_id );
+		unset( $stored['array_version'] );
+		$next                  = self::moved_placement( self::cleaned_placement( $stored ), $widget_id, $area_id );
 		$next['array_version'] = 3;
 		return $next;
 	}
@@ -1522,15 +1565,7 @@ class WidgetAbilities {
 	 * @return \WP_Error エラー。
 	 */
 	private static function legacy_block_error() {
-		return AbilityCategory::vk_ai_connector_core_error(
-			'legacy_widget_block',
-			OauthConsentText::vk_ai_connector_core_join_sentences(
-				array(
-					__( 'Blocks that contain a legacy widget cannot be saved.', 'vk-ai-connector-core' ),
-					__( 'Nothing was saved.', 'vk-ai-connector-core' ),
-				)
-			)
-		);
+		return self::nothing_saved_error( 'legacy_widget_block', __( 'Blocks that contain a legacy widget cannot be saved.', 'vk-ai-connector-core' ) );
 	}
 
 	/**
@@ -1615,8 +1650,10 @@ class WidgetAbilities {
 		// 配置できなかったことだけが理由の場合は、上の文と重なるため付けない.
 		$explained = array( 'vk_ai_connector_core_widget_not_placed', 'vk_ai_connector_core_widget_result_unknown' );
 		if ( $error && ! in_array( $error->get_error_code(), $explained, true ) ) {
+			// 追加済みの分がある場合に「何も保存していません」と続かないように、理由の文だけを使う.
+			$reason = $data['reason'] ?? $error->get_error_message();
 			/* translators: %s: error message from WordPress. */
-			$sentences[] = sprintf( __( 'Reason: %s', 'vk-ai-connector-core' ), $error->get_error_message() );
+			$sentences[] = sprintf( __( 'Reason: %s', 'vk-ai-connector-core' ), $reason );
 		}
 
 		return new \WP_Error(
@@ -1664,7 +1701,7 @@ class WidgetAbilities {
 		}
 		// 本体の取得処理はグローバルの配置を保存し直すことがあるため、古い値で追加や削除が消えないように読み直す.
 		wp_get_sidebars_widgets();
-		// 整理の保存は、読み取りでは行わず、変更の道具は排他の中で先に済ませる.
+		// 本体の整理は単独では保存させない（追加と削除は、移動の保存に含める）.
 		$skip_cleanup = static function ( $value, $old_value ) {
 			return 'retrieve_widgets' === ( self::option_writer( 'wp_set_sidebars_widgets' )['function'] ?? '' ) ? $old_value : $value;
 		};
