@@ -375,8 +375,12 @@ class WidgetAbilities {
 	 */
 	public static function update_widget( $input ) {
 		return self::run_exclusively(
-			static function ( $placement ) use ( $input ) {
-				return self::replace_block( $input, $placement );
+			static function () use ( $input ) {
+				return self::with_cleaned_view(
+					static function () use ( $input ) {
+						return self::replace_block( $input );
+					}
+				);
 			}
 		);
 	}
@@ -384,11 +388,10 @@ class WidgetAbilities {
 	/**
 	 * 対象と本文を確かめて、ブロックウィジェット 1 個を書き換える。
 	 *
-	 * @param array $input     入力.
-	 * @param array $placement 整理後の配置.
+	 * @param array $input 入力.
 	 * @return array|\WP_Error 保存後の内容またはエラー。
 	 */
-	private static function replace_block( $input, $placement ) {
+	private static function replace_block( $input ) {
 		$widget = self::find_widget( $input['widget_id'] );
 		if ( is_wp_error( $widget ) ) {
 			return $widget;
@@ -411,8 +414,8 @@ class WidgetAbilities {
 		}
 		return array(
 			'id'      => $widget['id'],
-			// 配置は保存しないため、取得の道具と同じ整理後のエリアを返す.
-			'area_id' => self::area_of( $placement, $widget['id'] ),
+			// 配置は変えないため、取得の道具と同じエリアを返す.
+			'area_id' => $widget['sidebar'],
 			'content' => $content,
 		);
 	}
@@ -425,8 +428,12 @@ class WidgetAbilities {
 	 */
 	public static function delete_widget( $input ) {
 		return self::run_exclusively(
-			static function ( $placement ) use ( $input ) {
-				return self::deactivate_widget( $input, $placement );
+			static function () use ( $input ) {
+				return self::with_cleaned_view(
+					static function () use ( $input ) {
+						return self::deactivate_widget( $input );
+					}
+				);
 			}
 		);
 	}
@@ -434,40 +441,45 @@ class WidgetAbilities {
 	/**
 	 * 対象を使用停止中へ移し、保存値で確かめてから、以前の配置の記録を除く。
 	 *
-	 * @param array $input     入力.
-	 * @param array $placement 整理後の配置.
+	 * @param array $input 入力.
 	 * @return array|\WP_Error 移動の結果またはエラー。
 	 */
-	private static function deactivate_widget( $input, $placement ) {
+	private static function deactivate_widget( $input ) {
 		$widget = self::find_widget( $input['widget_id'] );
 		if ( is_wp_error( $widget ) ) {
 			return $widget;
 		}
-		// 移動元は、取得の道具と同じ整理後の配置で決める.
-		$previous = self::area_of( $placement, $widget['id'] );
+		$previous = $widget['sidebar'];
 		if ( self::INACTIVE_AREA === $previous ) {
 			return AbilityCategory::vk_ai_connector_core_error( 'inactive_widget_delete', __( 'This widget is already in Inactive Widgets, so nothing was deleted.', 'vk-ai-connector-core' ) );
 		}
 
 		// force を渡すと完全に削除されるため、引数なしで呼ぶ.
-		$response   = self::request(
+		$reached   = false;
+		$response  = self::request(
 			'DELETE',
 			'/wp/v2/widgets/' . $widget['id'],
 			array(),
-			static function ( $id, $area_id ) use ( $widget ) {
-				return $id === $widget['id'] && self::INACTIVE_AREA === $area_id ? true : null;
+			static function ( $id, $area_id ) use ( $widget, &$reached ) {
+				if ( $id !== $widget['id'] || self::INACTIVE_AREA !== $area_id ) {
+					return null;
+				}
+				$reached = true;
+				return true;
 			}
 		);
+		$not_moved = AbilityCategory::vk_ai_connector_core_error( 'widget_not_moved', __( 'The widget was not moved to Inactive Widgets; check the widget area before trying again.', 'vk-ai-connector-core' ), 500 );
+		// 本体の処理に到達する前に断られた場合は、記録も変えない.
+		if ( ! $reached ) {
+			return is_wp_error( $response ) ? $response : $not_moved;
+		}
 		$saved_area = self::stored_area( $widget['id'] );
 		if ( is_wp_error( $saved_area ) ) {
 			return self::unknown_result_error( $widget['id'] );
 		}
 		// 移動が保存されていれば、応答がエラーでも成功にする.
 		if ( self::INACTIVE_AREA !== $saved_area ) {
-			if ( is_wp_error( $response ) ) {
-				return $response;
-			}
-			return AbilityCategory::vk_ai_connector_core_error( 'widget_not_moved', __( 'The widget was not moved to Inactive Widgets; check the widget area before trying again.', 'vk-ai-connector-core' ), 500 );
+			return is_wp_error( $response ) ? $response : $not_moved;
 		}
 		// 移動が拒否されたときに記録だけが消えないように、移動を確かめた後で除く.
 		if ( ! self::forget_previous_placement( $widget['id'] ) ) {
@@ -1185,7 +1197,7 @@ class WidgetAbilities {
 	/**
 	 * ウィジェットの変更を、サイト単位で 1 件ずつ、最新の状態から行う。
 	 *
-	 * @param callable $operation 整理後の配置を受け取る変更の処理.
+	 * @param callable $operation 変更の処理.
 	 * @return array|\WP_Error 処理の結果またはエラー。
 	 */
 	private static function run_exclusively( $operation ) {
@@ -1222,16 +1234,8 @@ class WidgetAbilities {
 			);
 		}
 		try {
-			$state = self::prepare_saved_state();
-			if ( is_wp_error( $state ) ) {
-				return $state;
-			}
-			return self::with_restored_widgets(
-				$state,
-				static function () use ( $operation, $state ) {
-					return $operation( $state['cleaned'] );
-				}
-			);
+			$prepared = self::prepare_saved_state();
+			return is_wp_error( $prepared ) ? $prepared : $operation();
 		} finally {
 			NamedLock::release( $lock );
 		}
@@ -1261,7 +1265,7 @@ class WidgetAbilities {
 	 *
 	 * 失敗する操作で配置が変わらないように、ここでは何も保存しない。
 	 *
-	 * @return array|\WP_Error 保存されている配置（stored）と整理案（cleaned）。保存値が読めなければエラー。
+	 * @return true|\WP_Error 整えば true。保存値が読めなければエラー。
 	 */
 	private static function prepare_saved_state() {
 		global $wp_widget_factory, $_wp_sidebars_widgets;
@@ -1276,48 +1280,9 @@ class WidgetAbilities {
 		if ( is_wp_error( $registered ) ) {
 			return $registered;
 		}
-		$stored = self::stored_option( 'sidebars_widgets' );
-		if ( is_wp_error( $stored ) ) {
-			return $stored;
-		}
-		unset( $stored['array_version'] );
-		return array(
-			'stored'  => $stored,
-			'cleaned' => self::cleaned_placement( $stored ),
-		);
-	}
-
-	/**
-	 * 保存値のどのエリアにも無く、整理で現れるウィジェットを、処理の間だけ配置に足して見せる。
-	 *
-	 * 取得の道具に出るウィジェットを、本体 REST API でも扱えるようにする。
-	 * 整理後の値の全体を見せると、表示用のフィルターが隠した分まで現れるため、足すのはこの分だけにする。
-	 *
-	 * @param array    $state     保存されている配置（stored）と整理案（cleaned）.
-	 * @param callable $operation 変更の処理.
-	 * @return mixed 処理の結果。
-	 */
-	private static function with_restored_widgets( $state, $operation ) {
-		$placed   = array_merge( array(), ...array_values( array_filter( $state['stored'], 'is_array' ) ) );
-		$restored = array();
-		foreach ( array_filter( $state['cleaned'], 'is_array' ) as $area_id => $widget_ids ) {
-			$restored[ $area_id ] = array_diff( $widget_ids, $placed );
-		}
-		$restored = array_filter( $restored );
-		$view     = static function ( $sidebars ) use ( $restored ) {
-			foreach ( $restored as $area_id => $widget_ids ) {
-				$current              = (array) ( $sidebars[ $area_id ] ?? array() );
-				$sidebars[ $area_id ] = array_merge( $current, array_values( array_diff( $widget_ids, $current ) ) );
-			}
-			return $sidebars;
-		};
-
-		add_filter( 'sidebars_widgets', $view, PHP_INT_MIN );
-		try {
-			return $operation();
-		} finally {
-			remove_filter( 'sidebars_widgets', $view, PHP_INT_MIN );
-		}
+		// 配置を読めない場合は、何も変える前に中止する.
+		$sidebars = self::stored_option( 'sidebars_widgets' );
+		return is_wp_error( $sidebars ) ? $sidebars : true;
 	}
 
 	/**
@@ -1388,21 +1353,31 @@ class WidgetAbilities {
 	}
 
 	/**
-	 * 読み取りの処理の間だけ、配置の整理をメモリの中で反映して見せる。
+	 * 道具の処理の間だけ、配置の整理をメモリの中で反映して見せる。
 	 *
-	 * @param callable $operation 読み取りの処理.
+	 * 取得・書き換え・削除で、対象を同じ配置から探すために共有する。
+	 * 保存値の読み取りで隠された分は、整理で使用停止中に現れないようにする。
+	 *
+	 * @param callable $operation 道具の処理.
 	 * @return mixed 処理の結果。
 	 */
 	private static function with_cleaned_view( $operation ) {
+		$stored  = self::stored_option( 'sidebars_widgets' );
+		$placed  = is_wp_error( $stored ) ? array() : self::placed_ids( $stored );
 		$running = false;
-		$view    = static function ( $sidebars ) use ( &$running ) {
+		$view    = static function ( $sidebars ) use ( &$running, $placed ) {
 			// 整理の中のフックから読み直された場合は、そのまま返す.
 			if ( $running || ! is_array( $sidebars ) ) {
 				return $sidebars;
 			}
 			$running = true;
 			try {
-				return self::cleaned_placement( $sidebars );
+				$cleaned = self::cleaned_placement( $sidebars );
+				$hidden  = array_diff( $placed, self::placed_ids( $sidebars ) );
+				if ( $hidden && isset( $cleaned[ self::INACTIVE_AREA ] ) ) {
+					$cleaned[ self::INACTIVE_AREA ] = array_values( array_diff( $cleaned[ self::INACTIVE_AREA ], $hidden ) );
+				}
+				return $cleaned;
 			} finally {
 				$running = false;
 			}
@@ -1415,6 +1390,16 @@ class WidgetAbilities {
 		} finally {
 			remove_filter( 'sidebars_widgets', $view, PHP_INT_MIN );
 		}
+	}
+
+	/**
+	 * 配置のどこかのエリアにある ID を返す。
+	 *
+	 * @param array $sidebars 配置.
+	 * @return array ウィジェット ID.
+	 */
+	private static function placed_ids( $sidebars ) {
+		return array_merge( array(), ...array_values( array_filter( $sidebars, 'is_array' ) ) );
 	}
 
 	/**

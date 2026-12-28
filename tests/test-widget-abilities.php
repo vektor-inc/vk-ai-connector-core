@@ -2780,6 +2780,166 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * 取得・書き換え・削除は同じ配置で対象を扱い、本体のフックにも同じエリアが渡る。
+	 *
+	 * @return void
+	 */
+	public function test_tools_share_the_same_placement() {
+		foreach ( array( 'area', 'inactive', 'nowhere' ) as $stored ) {
+			foreach ( array( false, true ) as $record ) {
+				foreach ( array( 'none', 'hide_inactive', 'hide_target', 'option_hide_target' ) as $filter ) {
+					foreach ( array( 'update', 'delete', 'delete_refused', 'delete_not_saved' ) as $operation ) {
+						$this->assert_shared_placement_case( $stored, $record, $filter, $operation );
+					}
+				}
+			}
+		}
+		remove_theme_mod( 'sidebars_widgets' );
+	}
+
+	/**
+	 * 道具に見えるエリアを返す。
+	 *
+	 * @param string $stored 保存値での場所。area / inactive / nowhere.
+	 * @param bool   $record OTHER に置いていた記録があるか.
+	 * @param string $filter 表示の絞り込み.
+	 * @return string エリア ID。どこにも見えなければ空.
+	 */
+	private function shown_area( $stored, $record, $filter ) {
+		if ( 'hide_target' === $filter ) {
+			return '';
+		}
+		// 保存値の読み取りで隠れた分は、記録があれば記録のエリアに出て、無ければ見えない.
+		$option_hidden = 'option_hide_target' === $filter && 'nowhere' !== $stored;
+		if ( 'area' === $stored && ! $option_hidden ) {
+			return self::AREA;
+		}
+		if ( $record ) {
+			return self::OTHER;
+		}
+		// どのエリアにも無い分は、整理で使用停止中になる.
+		return $option_hidden || 'hide_inactive' === $filter ? '' : 'wp_inactive_widgets';
+	}
+
+	/**
+	 * 組み合わせ 1 件で、取得してから書き換えか削除を行う。
+	 *
+	 * @param string $stored    保存値での場所.
+	 * @param bool   $record    記録があるか.
+	 * @param string $filter    表示の絞り込み.
+	 * @param string $operation 操作.
+	 * @return void
+	 */
+	private function assert_shared_placement_case( $stored, $record, $filter, $operation ) {
+		$label = "$stored / " . (int) $record . " / $filter / $operation";
+		remove_theme_mod( 'sidebars_widgets' );
+		$id       = $this->add( $this->paragraph( 'target' ) )[0];
+		$sidebars = array(
+			'wp_inactive_widgets' => 'inactive' === $stored ? array( $id ) : array(),
+			self::AREA            => 'area' === $stored ? array( $id ) : array(),
+			self::OTHER           => array(),
+		);
+		wp_set_sidebars_widgets( $sidebars );
+		if ( $record ) {
+			$this->set_record( array( self::OTHER => array( $id ) ) );
+		}
+		$GLOBALS['wp_rest_server'] = null;
+
+		$is_target = static function ( $widget_id ) use ( $id ) {
+			return $widget_id === $id;
+		};
+		$hooks     = array(
+			'hide_inactive'      => array(
+				'sidebars_widgets',
+				static function ( $value ) {
+					$value['wp_inactive_widgets'] = array();
+					return $value;
+				},
+			),
+			'hide_target'        => array( 'sidebars_widgets', $this->hide_widgets( $is_target ) ),
+			'option_hide_target' => array( 'option_sidebars_widgets', $this->hide_widgets( $is_target ) ),
+		);
+		if ( isset( $hooks[ $filter ] ) ) {
+			add_filter( ...$hooks[ $filter ] );
+		}
+
+		$shown = $this->shown_area( $stored, $record, $filter );
+		foreach ( array( self::AREA, self::OTHER ) as $area_id ) {
+			$widgets = $this->run_tool( 'get-widget-area', array( 'area_id' => $area_id ) )['widgets'];
+			$this->assertSame( $area_id === $shown, in_array( $id, array_column( $widgets, 'id' ), true ), "$label / get $area_id" );
+		}
+
+		$passed = null;
+		$spy    = static function ( $widget_id, $sidebar_id ) use ( &$passed, $id ) {
+			if ( $widget_id === $id ) {
+				$passed = $sidebar_id;
+			}
+		};
+		$refuse = static function ( $result, $server, $request ) {
+			return 'DELETE' === $request->get_method() ? new WP_Error( 'vkac_fail', 'Refused.' ) : $result;
+		};
+		$reject = static function ( $value, $old_value ) {
+			return $old_value;
+		};
+		add_action( 'rest_after_save_widget', $spy, 10, 2 );
+		add_action( 'rest_delete_widget', $spy, 10, 2 );
+		if ( 'delete_refused' === $operation ) {
+			add_filter( 'rest_pre_dispatch', $refuse, 10, 3 );
+		} elseif ( 'delete_not_saved' === $operation ) {
+			add_filter( 'pre_update_option_sidebars_widgets', $reject, 10, 2 );
+		}
+		$before = $this->database_state();
+		$result = 'update' === $operation
+			? $this->run_tool(
+				'update-block-widget',
+				array(
+					'widget_id' => $id,
+					'content'   => $this->paragraph( 'changed' ),
+				)
+			)
+			: $this->run_tool( 'delete-widget', array( 'widget_id' => $id ) );
+		remove_action( 'rest_after_save_widget', $spy );
+		remove_action( 'rest_delete_widget', $spy );
+		remove_filter( 'rest_pre_dispatch', $refuse );
+		remove_filter( 'pre_update_option_sidebars_widgets', $reject );
+		if ( isset( $hooks[ $filter ] ) ) {
+			remove_filter( ...$hooks[ $filter ] );
+		}
+
+		if ( '' === $shown ) {
+			$code = 'vk_ai_connector_core_widget_not_found';
+		} elseif ( 'update' === $operation ) {
+			$code = '';
+		} elseif ( 'wp_inactive_widgets' === $shown ) {
+			$code = 'vk_ai_connector_core_inactive_widget_delete';
+		} elseif ( 'delete_refused' === $operation ) {
+			$code = 'vkac_fail';
+		} else {
+			// 保存値がすでに使用停止中なら、配置の保存が拒否されても使用停止中のままになる.
+			$code = 'delete_not_saved' === $operation && 'inactive' !== $stored ? 'vk_ai_connector_core_widget_not_moved' : '';
+		}
+
+		if ( '' !== $code ) {
+			$this->assertSame( $code, $this->error_code( $result ), $label );
+			$this->assertSame( $before, $this->database_state(), $label );
+			return;
+		}
+		$this->assertNotWPError( $result, $label );
+		$this->assertSame( $shown, $passed, $label );
+		if ( 'update' === $operation ) {
+			$this->assertSame( $shown, $result['area_id'], $label );
+			$this->assertSame( $before[0], $this->database_placement(), $label );
+			$this->assertSame( $this->paragraph( 'changed' ), $this->stored_blocks()[ $id ], $label );
+			return;
+		}
+		$this->assertSame( $shown, $result['previous_area_id'], $label );
+		$this->assertContains( $id, $this->database_placement()['wp_inactive_widgets'], $label );
+		if ( $record ) {
+			$this->assertNotContains( $id, get_theme_mod( 'sidebars_widgets' )['data'][ self::OTHER ], $label );
+		}
+	}
+
+	/**
 	 * 整理は、追加と削除の配置の保存に含める。書き換えは配置を保存せず、拒否された場合は整理も残らない。
 	 *
 	 * @return void
