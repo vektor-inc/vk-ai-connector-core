@@ -1249,6 +1249,15 @@ msgstr "旧形式のウィジェットを含むブロックは保存できませ
 msgid "Nothing was saved."
 msgstr "何も保存していません。"
 
+msgid "Another request is changing the widgets of this site."
+msgstr "別の操作がこのサイトのウィジェットを変更しています。"
+
+msgid "Wait a moment, then try again."
+msgstr "少し待ってからやり直してください。"
+
+msgid "The saved widget data could not be read."
+msgstr "保存されているウィジェットのデータを読み取れませんでした。"
+
 msgid "The new widget was not placed in the widget area."
 msgstr "新しいウィジェットはウィジェットエリアに配置されませんでした。"
 
