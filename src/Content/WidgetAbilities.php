@@ -457,23 +457,26 @@ class WidgetAbilities {
 			return AbilityCategory::vk_ai_connector_core_error( 'inactive_widget_delete', __( 'This widget is already in Inactive Widgets, so nothing was deleted.', 'vk-ai-connector-core' ) );
 		}
 
-		list( $response, $reached, $accepted ) = self::request_deactivation( $widget, $stored );
-
-		$not_moved = AbilityCategory::vk_ai_connector_core_error( 'widget_not_moved', __( 'The widget was not moved to Inactive Widgets; check the widget area before trying again.', 'vk-ai-connector-core' ), 500 );
-		// 本体の処理に到達する前に断られた場合は、記録も変えない.
-		if ( ! $reached ) {
-			return is_wp_error( $response ) ? $response : $not_moved;
+		// 以前の配置の記録から表示しているウィジェットは、表示中の配置を先に保存する.
+		if ( ! array_filter( self::areas_of( $stored, $widget['id'] ), array( __CLASS__, 'is_area' ) ) ) {
+			$stored = self::save_shown_placement( $stored, $widget['id'] );
+			if ( is_wp_error( $stored ) ) {
+				return $stored;
+			}
 		}
-		$saved_area = self::stored_area( $widget['id'] );
-		if ( is_wp_error( $saved_area ) ) {
+
+		$expected = self::placement_to_save( $stored, $widget['id'], self::INACTIVE_AREA );
+		$response = self::request_deactivation( $widget['id'] );
+		$saved    = self::stored_option( 'sidebars_widgets' );
+		if ( is_wp_error( $saved ) ) {
 			return self::unknown_result_error( $widget['id'] );
 		}
-		// 配置の保存が拒否されず、移動が保存されていれば、応答がエラーでも成功にする.
-		if ( ! $accepted || self::INACTIVE_AREA !== $saved_area ) {
-			return is_wp_error( $response ) ? $response : $not_moved;
+		// 対象が使用停止中だけに無ければ失敗にする.
+		if ( array( self::INACTIVE_AREA ) !== self::areas_of( $saved, $widget['id'] ) ) {
+			return is_wp_error( $response ) ? $response : self::not_moved_error();
 		}
-		// 移動が拒否されたときに記録だけが消えないように、移動を確かめた後で除く.
-		if ( ! self::forget_previous_placement( $widget['id'] ) ) {
+		// 保存した配置が保存しようとした配置と同じ場合だけ、記録を除いて成功にする（応答がエラーでも同じ）.
+		if ( $saved !== $expected || ! self::forget_previous_placement( $widget['id'] ) ) {
 			return AbilityCategory::vk_ai_connector_core_error(
 				'widget_record_not_updated',
 				OauthConsentText::vk_ai_connector_core_join_sentences(
@@ -495,61 +498,69 @@ class WidgetAbilities {
 	}
 
 	/**
-	 * 本体 REST API で使用停止中へ移し、配置の保存が拒否されたかを返す。
+	 * 削除の前に、整理した配置を保存して、保存されたことを確かめる。
 	 *
-	 * 配置の保存が拒否された場合は何も書かない。
-	 *
-	 * @param array $widget 対象のウィジェット.
-	 * @param array $stored 削除の前の配置の保存値.
-	 * @return array 本体の応答、移動の保存に到達したか、保存が許可されたか。
+	 * @param array  $stored    配置の保存値.
+	 * @param string $widget_id 削除するウィジェット ID.
+	 * @return array|\WP_Error 保存した配置。対象がエリアに現れないか、保存を確かめられなければエラー。
 	 */
-	private static function request_deactivation( $widget, $stored ) {
-		$reached  = false;
-		$accepted = false;
-		$is_move  = static function () use ( $widget ) {
-			$frame = self::option_writer( 'wp_set_sidebars_widgets' );
-			return 'wp_assign_widget_to_sidebar' === ( $frame['function'] ?? '' ) && array( $widget['id'], self::INACTIVE_AREA ) === $frame['args'];
-		};
-		$previous = null;
-		if ( self::INACTIVE_AREA === self::area_of( $stored, $widget['id'] ) ) {
-			unset( $stored['array_version'] );
-			$previous                  = self::moved_placement( self::cleaned_placement( $stored ), $widget['id'], $widget['sidebar'] );
-			$previous['array_version'] = 3;
+	private static function save_shown_placement( $stored, $widget_id ) {
+		$next = self::placement_to_save( $stored );
+		if ( ! array_filter( self::areas_of( $next, $widget_id ), array( __CLASS__, 'is_area' ) ) ) {
+			return self::not_moved_error();
 		}
-		$show_previous = static function ( $value ) use ( &$previous, $is_move ) {
-			return null !== $previous && $is_move() ? $previous : $value;
-		};
-		$confirm       = static function ( $value, $option, $old_value ) use ( $widget, $is_move, &$accepted, &$previous ) {
-			if ( 'sidebars_widgets' !== $option || ! $is_move() ) {
+		wp_set_sidebars_widgets( $next );
+		$saved = self::stored_option( 'sidebars_widgets' );
+		if ( is_wp_error( $saved ) ) {
+			return self::unknown_result_error( $widget_id );
+		}
+		return $saved === $next ? $saved : self::not_moved_error();
+	}
+
+	/**
+	 * 使用停止中へ移せなかったエラーを返す。
+	 *
+	 * @return \WP_Error エラー。
+	 */
+	private static function not_moved_error() {
+		return AbilityCategory::vk_ai_connector_core_error( 'widget_not_moved', __( 'The widget was not moved to Inactive Widgets; check the widget area before trying again.', 'vk-ai-connector-core' ), 500 );
+	}
+
+	/**
+	 * 本体 REST API で、ウィジェットを使用停止中へ移す。
+	 *
+	 * 移動を保存する値の対象が使用停止中だけに無い場合は、書き込まない。
+	 *
+	 * @param string $widget_id ウィジェット ID.
+	 * @return array|\WP_Error 本体の応答。
+	 */
+	private static function request_deactivation( $widget_id ) {
+		// ほかのプラグインのフィルターを通った後の値を確かめる.
+		$confirm = static function ( $value, $option, $old_value ) use ( $widget_id ) {
+			if ( 'sidebars_widgets' !== $option ) {
 				return $value;
 			}
-			$accepted = is_array( $value ) && self::INACTIVE_AREA === self::area_of( $value, $widget['id'] );
-			// 書き込みの後のフックが配置を読むときは、差し替えない.
-			$previous = null;
-			return $accepted ? $value : $old_value;
+			$frame = self::option_writer( 'wp_set_sidebars_widgets' );
+			if ( 'wp_assign_widget_to_sidebar' !== ( $frame['function'] ?? '' ) || array( $widget_id, self::INACTIVE_AREA ) !== $frame['args'] ) {
+				return $value;
+			}
+			return is_array( $value ) && array( self::INACTIVE_AREA ) === self::areas_of( $value, $widget_id ) ? $value : $old_value;
 		};
 
-		add_filter( 'option_sidebars_widgets', $show_previous, PHP_INT_MAX );
 		add_filter( 'pre_update_option', $confirm, PHP_INT_MAX, 3 );
 		try {
 			// force を渡すと完全に削除されるため、引数なしで呼ぶ.
-			$response = self::request(
+			return self::request(
 				'DELETE',
-				'/wp/v2/widgets/' . $widget['id'],
+				'/wp/v2/widgets/' . $widget_id,
 				array(),
-				static function ( $id, $area_id ) use ( $widget, &$reached ) {
-					if ( $id !== $widget['id'] || self::INACTIVE_AREA !== $area_id ) {
-						return null;
-					}
-					$reached = true;
-					return true;
+				static function ( $id, $area_id ) use ( $widget_id ) {
+					return $id === $widget_id && self::INACTIVE_AREA === $area_id ? true : null;
 				}
 			);
 		} finally {
-			remove_filter( 'option_sidebars_widgets', $show_previous, PHP_INT_MAX );
 			remove_filter( 'pre_update_option', $confirm, PHP_INT_MAX );
 		}
-		return array( $response, $reached, $accepted );
 	}
 
 	/**
@@ -1154,12 +1165,24 @@ class WidgetAbilities {
 	 * @return string エリア ID。どこにも置かれていなければ空。
 	 */
 	private static function area_of( $sidebars, $widget_id ) {
+		return self::areas_of( $sidebars, $widget_id )[0] ?? '';
+	}
+
+	/**
+	 * 配置の中で、ウィジェットが置かれているすべてのエリアを返す。
+	 *
+	 * @param array  $sidebars  配置.
+	 * @param string $widget_id ウィジェット ID.
+	 * @return string[] エリア ID。どこにも置かれていなければ空。
+	 */
+	private static function areas_of( $sidebars, $widget_id ) {
+		$areas = array();
 		foreach ( $sidebars as $area_id => $widget_ids ) {
 			if ( is_array( $widget_ids ) && in_array( $widget_id, $widget_ids, true ) ) {
-				return (string) $area_id;
+				$areas[] = (string) $area_id;
 			}
 		}
-		return '';
+		return $areas;
 	}
 
 	/**
@@ -1502,8 +1525,23 @@ class WidgetAbilities {
 		if ( ! is_array( $stored ) ) {
 			return $old_value;
 		}
+		return self::placement_to_save( $stored, $widget_id, $area_id );
+	}
+
+	/**
+	 * 保存値を整理して、保存する配置を組み立てる。
+	 *
+	 * @param array  $stored    配置の保存値.
+	 * @param string $widget_id 移すウィジェット ID。移さなければ空.
+	 * @param string $area_id   移動先のエリア ID.
+	 * @return array 保存する配置。
+	 */
+	private static function placement_to_save( $stored, $widget_id = '', $area_id = '' ) {
 		unset( $stored['array_version'] );
-		$next                  = self::moved_placement( self::cleaned_placement( $stored ), $widget_id, $area_id );
+		$next = self::cleaned_placement( $stored );
+		if ( '' !== $widget_id ) {
+			$next = self::moved_placement( $next, $widget_id, $area_id );
+		}
 		$next['array_version'] = 3;
 		return $next;
 	}
