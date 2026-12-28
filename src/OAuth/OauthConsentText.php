@@ -121,6 +121,12 @@ class OauthConsentText {
 		if ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), 'reset_template' ) || \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), 'reset_template_part' ) ) {
 			$sentences[] = __( 'Resetting templates or template parts permanently deletes customizations and revision history and cannot be undone.', 'vk-ai-connector-core' );
 		}
+		if ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), 'update_block_widget' ) ) {
+			$sentences[] = __( 'Rewriting block widgets cannot be undone.', 'vk-ai-connector-core' );
+		}
+		if ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), 'delete_widget' ) ) {
+			$sentences[] = __( 'Widgets removed by the AI are kept in Inactive Widgets and can be restored.', 'vk-ai-connector-core' );
+		}
 		$sentences[] = __( 'It cannot permanently delete posts or images.', 'vk-ai-connector-core' );
 		$sentences[] = __( 'You can disconnect it at any time from "AI Connections" on your profile screen.', 'vk-ai-connector-core' );
 		$sentences[] = __( 'You can review allowed operations under "AI Connections" on your profile screen.', 'vk-ai-connector-core' );

@@ -47,13 +47,6 @@ class PatternAbilities {
 	private const LIST_BATCH = 100;
 
 	/**
-	 * このリクエストが持っている、パターンの排他の名前.
-	 *
-	 * @var array<string, true>
-	 */
-	private static $held_locks = array();
-
-	/**
 	 * 本体が最後に KSES の登録を決めたときに、登録したか.
 	 *
 	 * 記録が無い場合は true とし、保存直前の登録の有無だけで判断する.
@@ -376,8 +369,10 @@ class PatternAbilities {
 	 * @return array<string, mixed>|\WP_Error 保存後の内容.
 	 */
 	public static function update_pattern( $input ) {
+		global $wpdb;
 		$post_id = isset( $input['id'] ) ? (int) $input['id'] : 0;
-		$lock    = self::acquire_lock( $post_id );
+		// ロック名は DB サーバー全体で共有され 64 文字までのため、DB・テーブル・ID をハッシュにする.
+		$lock = NamedLock::acquire( 'vkac_' . md5( $wpdb->dbname . ':' . $wpdb->posts . ':' . $post_id ) );
 		if ( false === $lock ) {
 			return AbilityCategory::vk_ai_connector_core_error(
 				'pattern_locked',
@@ -394,53 +389,8 @@ class PatternAbilities {
 			self::forget_cached_values( $post_id, get_current_user_id() );
 			return self::rewrite_pattern( $post_id, $input );
 		} finally {
-			self::release_lock( $lock );
+			NamedLock::release( $lock );
 		}
-	}
-
-	/**
-	 * サイトとパターンごとの排他を、待たずに取る.
-	 *
-	 * MySQL の名前つきロックを使う。解放されないまま処理が終わっても、DB の接続が閉じると外れる.
-	 *
-	 * @param int $post_id パターンの ID.
-	 * @return string|false 取れたら排他の名前。別の処理が持っていれば false。DB が名前つきロックを扱えなければ空文字列.
-	 */
-	private static function acquire_lock( $post_id ) {
-		global $wpdb;
-		// ロック名は DB サーバー全体で共有され 64 文字までのため、DB・テーブル・ID をハッシュにする.
-		$name = 'vkac_' . md5( $wpdb->dbname . ':' . $wpdb->posts . ':' . $post_id );
-		// 同じ接続は同じ名前を重ねて取れるため、このリクエスト内の分は別に確かめる.
-		if ( isset( self::$held_locks[ $name ] ) ) {
-			return false;
-		}
-		$suppress = $wpdb->suppress_errors();
-		$result   = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, 0 )', $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- 排他はキャッシュできない.
-		$wpdb->suppress_errors( $suppress );
-		if ( '0' === (string) $result ) {
-			return false;
-		}
-		// 失敗した場合は、書き換えを止めずに排他なしで進む.
-		if ( '1' !== (string) $result ) {
-			return '';
-		}
-		self::$held_locks[ $name ] = true;
-		return $name;
-	}
-
-	/**
-	 * 取った排他を解放する.
-	 *
-	 * @param string $name acquire_lock() の戻り値.
-	 * @return void
-	 */
-	private static function release_lock( $name ) {
-		global $wpdb;
-		if ( '' === $name ) {
-			return;
-		}
-		unset( self::$held_locks[ $name ] );
-		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK( %s )', $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- 排他はキャッシュできない.
 	}
 
 	/**
