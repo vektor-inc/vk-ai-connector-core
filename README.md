@@ -2,6 +2,8 @@
 
 Claude や Codex などの AI から WordPress サイトの記事を編集できるようにする、プラグイン同梱用のライブラリです。リポジトリ直下の `vk-ai-connect.php` は開発・検証用の薄い起動ファイルです。
 
+このライブラリを使うサイトに、別のプラグインから AI 向けの道具を追加したい場合は [自分の道具を追加する](#自分の道具を追加する他プラグインの開発者向け) を参照してください。
+
 ## 何を解決したいか
 
 今、AI から WordPress の記事を書き換えるには、開発者向けの準備が要ります。たとえば社内で使っている Vektor Inc Post Updater（vektor-inc.co.jp に記事を投稿するためのプラグイン）では、次の作業が必要です。
@@ -90,13 +92,177 @@ PHPUnit は `npx wp-env run tests-cli --env-cwd="wp-content/plugins/$(basename "
 
 ウィジェットエリアは `list-widget-areas`・`get-widget-area` で確認し、`add-widget-blocks`・`update-block-widget`・`delete-widget` で編集できます。外観を編集できる権限と、プロフィールの「AI に任せる操作」の許可が必要です。ブロックウィジェットの書き換えは元に戻せません。削除したウィジェットは「使用停止中のウィジェット」へ移ります。詳細は [道具の仕様](docs/specification-tools.md#ウィジェットの操作issue-78) を参照してください。
 
-## 他プラグインの AI 操作許可
+## 自分の道具を追加する（他プラグインの開発者向け）
 
-同梱 Core の公開クラス `VektorInc\AiConnectorCore\Permissions` を使うと、自分の操作をプロフィールと OAuth 許可画面に表示できます。`vk_ai_connector_core_permissions_init` 内で `register_item( 'my-plugin/publish-menu', $args )` を呼びます。引数は `group`、`group_label`、`label`、`note`、任意の `ability` と `default_denied`（省略時 false）です。
+VK AI Connector など、この Core を同梱したプラグインが有効なサイトでは、別のプラグインから AI 向けの道具を追加できます。接続（MCP・OAuth）を作る必要はありません。追加した操作は、プロフィールの「AI に任せる操作」と OAuth 許可画面に表示できます。WordPress 6.9 以上が必要です。
 
-登録だけでは操作を止めません。アビリティの `permission_callback` で WordPress の権限を確認した後、`Permissions::check( get_current_user_id(), 'my-plugin/publish-menu' )` を返してください。未登録は常に拒否し、初期拒否の項目は「すべて任せる」でもオンにするまで拒否します。無効化中のプラグインの設定は保持され、再有効化すると戻ります。
+道具は、WordPress の Abilities API（プラグインが「できること」を登録する仕組み）のアビリティとして作ります。
 
-キーの形式、予約語、登録例、文言と既定値の約束は [操作許可 API の仕様](docs/specification-tools.md#他プラグインの-ai-操作許可issue-45) を参照してください。確認用プラグインは `tests/fixtures/plugins/vk-ai-connector-core-permissions/` にあります。
+### 守ること
+
+| すること | しないとどうなるか |
+|---|---|
+| アビリティに `meta.mcp.public`（または `meta.public`）を `true` で付ける | AI の道具一覧に出ません |
+| `vk_ai_connector_core_permissions_init` の中で `Permissions::register_item()` を呼ぶ | 設定画面に項目が出ず、`Permissions::check()` が常に拒否します |
+| `permission_callback` で WordPress の権限を確認したあと、`Permissions::check()` を返す | 設定画面でチェックを外しても、AI が実行できます |
+| 扱う対象（投稿タイプ・カスタムフィールドのキーなど）を限定する | 他のプラグインの内部データや個人情報まで読み書きできてしまいます |
+| `Permissions` クラスが無いときはアビリティを登録しない | Core を同梱したプラグインを無効にしたとき、利用者の許可設定を通さない道具が残ります |
+
+### サンプル
+
+投稿のカスタムフィールド `event_price`（価格）を、AI が読み書きできるようにするプラグインです。次の内容を `wp-content/plugins/my-event-price/my-event-price.php` に保存して有効化します。
+
+```php
+<?php
+/**
+ * Plugin Name: My Event Price
+ * Description: AI が投稿の価格（event_price）を読み書きする道具を追加します。
+ * Version: 0.1.0
+ * Requires at least: 6.9
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+// 「AI に任せる操作」に表示する項目を登録する。
+add_action(
+	'vk_ai_connector_core_permissions_init',
+	function () {
+		$common = array(
+			'group'       => 'my-event-price',
+			'group_label' => '価格',
+		);
+		\VektorInc\AiConnectorCore\Permissions::register_item(
+			'my-event-price/get-price',
+			$common + array(
+				'label' => '価格を読み取る',
+				'note'  => '',
+			)
+		);
+		\VektorInc\AiConnectorCore\Permissions::register_item(
+			'my-event-price/update-price',
+			$common + array(
+				'label'          => '価格を書き換える',
+				'note'           => '公開中の投稿では、すぐサイトに反映されます。',
+				// 「すべて任せる」の利用者も、自分でオンにするまで使えない。
+				'default_denied' => true,
+			)
+		);
+	}
+);
+
+// アビリティをまとめるカテゴリーを登録する。
+add_action(
+	'wp_abilities_api_categories_init',
+	function () {
+		wp_register_ability_category(
+			'my-event-price',
+			array(
+				'label'       => '価格',
+				'description' => '投稿の価格を扱います。',
+			)
+		);
+	}
+);
+
+// AI が呼ぶ道具を登録する。
+add_action(
+	'wp_abilities_api_init',
+	function () {
+		// Core が無いと利用者の許可を確認できないため、登録しない。
+		if ( ! class_exists( '\VektorInc\AiConnectorCore\Permissions' ) ) {
+			return;
+		}
+
+		// 対象の投稿を編集できる権限を確認してから、利用者の許可を確認する。
+		$permission = function ( $key ) {
+			return function ( $input ) use ( $key ) {
+				$post_id = isset( $input['post_id'] ) ? (int) $input['post_id'] : 0;
+				if ( 'post' !== get_post_type( $post_id ) || ! current_user_can( 'edit_post', $post_id ) ) {
+					return false;
+				}
+				return \VektorInc\AiConnectorCore\Permissions::check( get_current_user_id(), $key );
+			};
+		};
+
+		$post_id = array(
+			'type'        => 'integer',
+			'description' => '投稿の ID',
+		);
+		$price   = array(
+			'type'        => 'integer',
+			'minimum'     => 0,
+			'description' => '価格（円）',
+		);
+
+		wp_register_ability(
+			'my-event-price/get-price',
+			array(
+				'label'               => '価格を読み取る',
+				'description'         => '投稿の価格（カスタムフィールド event_price）を返します。未設定は空文字です。',
+				'category'            => 'my-event-price',
+				'input_schema'        => array(
+					'type'       => 'object',
+					'properties' => array( 'post_id' => $post_id ),
+					'required'   => array( 'post_id' ),
+				),
+				'permission_callback' => $permission( 'my-event-price/get-price' ),
+				'execute_callback'    => function ( $input ) {
+					return array( 'price' => (string) get_post_meta( (int) $input['post_id'], 'event_price', true ) );
+				},
+				'meta'                => array(
+					'mcp'         => array( 'public' => true ),
+					'annotations' => array( 'readonly' => true ),
+				),
+			)
+		);
+
+		wp_register_ability(
+			'my-event-price/update-price',
+			array(
+				'label'               => '価格を書き換える',
+				'description'         => '投稿の価格（カスタムフィールド event_price）を書き換えます。',
+				'category'            => 'my-event-price',
+				'input_schema'        => array(
+					'type'       => 'object',
+					'properties' => array(
+						'post_id' => $post_id,
+						'price'   => $price,
+					),
+					'required'   => array( 'post_id', 'price' ),
+				),
+				'permission_callback' => $permission( 'my-event-price/update-price' ),
+				'execute_callback'    => function ( $input ) {
+					$id = (int) $input['post_id'];
+					update_post_meta( $id, 'event_price', absint( $input['price'] ) );
+					return array( 'price' => (string) get_post_meta( $id, 'event_price', true ) );
+				},
+				'meta'                => array(
+					'mcp'         => array( 'public' => true ),
+					'annotations' => array( 'readonly' => false ),
+				),
+			)
+		);
+	}
+);
+```
+
+### AI に作ってもらう場合
+
+次のように依頼します。`◯◯◯` は扱いたい内容に置き換えます。
+
+```
+MCP で ◯◯◯ のカスタムフィールドを読み書きできる WordPress プラグインを作ってください。
+https://github.com/vektor-inc/vk-ai-connector は有効化してあるので、接続部分は作らないでください。
+https://github.com/vektor-inc/vk-ai-connector-core の README「自分の道具を追加する」に従ってください。
+対象の投稿タイプ: ◯◯◯
+対象のフィールド（キー名・内容・型）: ◯◯◯
+```
+
+### 操作許可の約束
+
+`register_item()` の引数は `group`、`group_label`、`label`、`note`、任意の `ability` と `default_denied`（省略時 false）です。`default_denied` が true の項目は、「すべて任せる」でもオンにするまで拒否します。無効化中のプラグインの設定は保持され、再有効化すると戻ります。
+
+キーの形式、予約語、文言と既定値の約束は [操作許可 API の仕様](docs/specification-tools.md#他プラグインの-ai-操作許可issue-45) を参照してください。確認用プラグインは `tests/fixtures/plugins/vk-ai-connector-core-permissions/` にあります。
 
 ### 接続画面を開ける能力を追加する
 
