@@ -22,7 +22,7 @@ class NamedLock {
 	 * 解放されないまま処理が終わっても、DB の接続が閉じると外れる.
 	 *
 	 * @param string $name 64 文字までの排他の名前.
-	 * @return string|false 取れたら排他の名前。別の処理が持っていれば false。DB が名前つきロックを扱えなければ空文字列.
+	 * @return string|false|null 取れたら排他の名前。別の処理が持っていれば false。実行がエラーなら null。DB が名前つきロックを提供しなければ空文字列.
 	 */
 	public static function acquire( $name ) {
 		global $wpdb;
@@ -36,7 +36,10 @@ class NamedLock {
 		if ( '0' === (string) $result ) {
 			return false;
 		}
-		// 失敗した場合は、処理を止めずに排他なしで進む.
+		// 排他なしで進めるかは、呼び出し元が決める.
+		if ( null === $result ) {
+			return null;
+		}
 		if ( '1' !== (string) $result ) {
 			return '';
 		}
@@ -47,12 +50,12 @@ class NamedLock {
 	/**
 	 * 取った排他を解放する.
 	 *
-	 * @param string $name acquire() の戻り値.
+	 * @param string|null $name acquire() の戻り値.
 	 * @return void
 	 */
 	public static function release( $name ) {
 		global $wpdb;
-		if ( '' === $name ) {
+		if ( ! $name ) {
 			return;
 		}
 		unset( self::$held[ $name ] );
