@@ -21,6 +21,13 @@ class WidgetAbilities {
 	private const INACTIVE_AREA = 'wp_inactive_widgets';
 
 	/**
+	 * 旧形式のウィジェットを参照するブロックの名前。
+	 *
+	 * @var string
+	 */
+	private const LEGACY_BLOCK = 'core/legacy-widget';
+
+	/**
 	 * 一覧・取得・追加・変更・削除の道具を登録する。
 	 *
 	 * @return void
@@ -95,7 +102,7 @@ class WidgetAbilities {
 				'description' => array(
 					__( 'Replaces the whole content of one block widget with exactly one top-level block.', 'vk-ai-connector-core' ),
 					__( 'Changes appear on the live site immediately.', 'vk-ai-connector-core' ),
-					__( 'Text changes cannot be undone because widgets have no revision history.', 'vk-ai-connector-core' ),
+					__( 'Widgets have no revision history, so rewritten content (text, images, links, and so on) cannot be undone.', 'vk-ai-connector-core' ),
 					__( 'Tell the user this before you change a widget.', 'vk-ai-connector-core' ),
 					__( 'Legacy widgets cannot be changed.', 'vk-ai-connector-core' ),
 				),
@@ -177,6 +184,8 @@ class WidgetAbilities {
 	 * @return array|\WP_Error エリアの一覧またはエラー。
 	 */
 	public static function list_areas() {
+		global $wp_registered_sidebars;
+
 		$sidebars = self::request( 'GET', '/wp/v2/sidebars' );
 		if ( is_wp_error( $sidebars ) ) {
 			return $sidebars;
@@ -185,16 +194,22 @@ class WidgetAbilities {
 		// 本体の一覧には使用停止中のウィジェットも含まれるため、登録済みのエリアに絞る.
 		$items = array();
 		foreach ( $sidebars as $sidebar ) {
-			if ( ! self::is_area( $sidebar['id'] ) ) {
+			if ( isset( $sidebar['id'] ) && self::is_area( $sidebar['id'] ) ) {
+				$items[ $sidebar['id'] ] = self::area_item( $sidebar );
+			}
+		}
+		// 数字だけの ID のエリアは本体の一覧に正しく出ないため、個別に取得して足す.
+		foreach ( array_keys( $wp_registered_sidebars ) as $area_id ) {
+			if ( ! is_int( $area_id ) ) {
 				continue;
 			}
-			$items[] = array(
-				'id'           => (string) $sidebar['id'],
-				'name'         => $sidebar['name'],
-				'description'  => $sidebar['description'],
-				'widget_count' => count( $sidebar['widgets'] ),
-			);
+			$sidebar = self::numeric_area( (string) $area_id );
+			if ( is_wp_error( $sidebar ) ) {
+				return $sidebar;
+			}
+			$items[ $area_id ] = self::area_item( $sidebar );
 		}
+		$items = array_values( $items );
 		return array(
 			'items' => $items,
 			'total' => count( $items ),
@@ -214,7 +229,7 @@ class WidgetAbilities {
 		if ( ! self::is_area( $area_id ) ) {
 			return self::area_not_found();
 		}
-		$widgets = self::request( 'GET', '/wp/v2/widgets', array( 'sidebar' => $area_id ) );
+		$widgets = self::area_widgets( $area_id );
 		if ( is_wp_error( $widgets ) ) {
 			return $widgets;
 		}
@@ -275,15 +290,7 @@ class WidgetAbilities {
 
 		$added = array();
 		foreach ( $blocks as $index => $block ) {
-			$widget = self::request(
-				'POST',
-				'/wp/v2/widgets',
-				array(
-					'id_base'  => 'block',
-					'sidebar'  => $area_id,
-					'instance' => array( 'raw' => array( 'content' => serialize_block( $block ) ) ),
-				)
-			);
+			$widget = self::create_block_widget( $area_id, $block );
 			if ( is_wp_error( $widget ) ) {
 				return self::partial_add_error( $widget, array_column( $added, 'id' ), $index + 1, count( $blocks ) );
 			}
@@ -321,11 +328,7 @@ class WidgetAbilities {
 			return AbilityCategory::vk_ai_connector_core_error( 'multiple_widget_blocks', __( 'A block widget can contain only one top-level block; add the other blocks with add-widget-blocks.', 'vk-ai-connector-core' ) );
 		}
 
-		$saved = self::request(
-			'POST',
-			'/wp/v2/widgets/' . $widget['id'],
-			array( 'instance' => array( 'raw' => array( 'content' => trim( $input['content'] ) ) ) )
-		);
+		$saved = self::update_block_content( $widget, $blocks[0] );
 		if ( is_wp_error( $saved ) ) {
 			return $saved;
 		}
@@ -398,22 +401,311 @@ class WidgetAbilities {
 	/**
 	 * 保存できるブロックマークアップかを確かめて、一番外側のブロックを返す。
 	 *
+	 * ブロックを組み立て直すと属性の書き方が変わるため、受け取った文字列から切り出して返す。
+	 * 本体は閉じていないブロックも 1 個として読むため、開始と終了の対応はここで確かめる。
+	 *
 	 * @param string $content ブロックマークアップ.
-	 * @return array|\WP_Error ブロックの配列またはエラー。
+	 * @return string[]|\WP_Error 一番外側のブロックごとの文字列、またはエラー。
 	 */
 	private static function parse_content( $content ) {
-		$blocks = array();
-		foreach ( parse_blocks( $content ) as $block ) {
-			if ( null !== $block['blockName'] ) {
-				$blocks[] = $block;
-			} elseif ( '' !== trim( $block['innerHTML'] ) ) {
-				return AbilityCategory::vk_ai_connector_core_error( 'not_block_markup', __( 'The content has HTML outside of blocks; send block markup only, and nothing was saved.', 'vk-ai-connector-core' ) );
+		$blocks  = array();
+		$open    = array();
+		$outside = '';
+		$start   = 0;
+		$end     = 0;
+		foreach ( self::tokens( $content ) as list( $type, $name, $attrs, $offset, $length ) ) {
+			if ( self::LEGACY_BLOCK === $name ) {
+				return self::legacy_block_error();
 			}
+			if ( 'block-closer' !== $type && null === $attrs ) {
+				return AbilityCategory::vk_ai_connector_core_error( 'invalid_block_attributes', __( 'The content has a block with invalid attribute JSON, so nothing was saved.', 'vk-ai-connector-core' ) );
+			}
+			// 一番外側のブロックが始まる位置を覚え、手前の文字列を集める.
+			if ( ! $open ) {
+				$outside .= substr( $content, $end, $offset - $end );
+				$start    = $offset;
+			}
+			if ( 'block-opener' === $type ) {
+				$open[] = $name;
+			} elseif ( 'block-closer' === $type && array_pop( $open ) !== $name ) {
+				return self::unbalanced_error();
+			}
+			// 一番外側のブロックが閉じたら、そこまでを切り出す.
+			if ( ! $open ) {
+				$end      = $offset + $length;
+				$blocks[] = substr( $content, $start, $end - $start );
+			}
+		}
+		if ( $open ) {
+			return self::unbalanced_error();
+		}
+		$outside .= substr( $content, $end );
+		if ( '' !== trim( $outside ) ) {
+			return AbilityCategory::vk_ai_connector_core_error( 'not_block_markup', __( 'The content has HTML outside of blocks; send block markup only, and nothing was saved.', 'vk-ai-connector-core' ) );
 		}
 		if ( ! $blocks ) {
 			return AbilityCategory::vk_ai_connector_core_error( 'empty_widget_content', __( 'The content is empty; send at least one block, and nothing was saved.', 'vk-ai-connector-core' ) );
 		}
 		return $blocks;
+	}
+
+	/**
+	 * 本体のブロックパーサーと同じ区切り判定で、ブロックの区切りを順に返す。
+	 *
+	 * @param string $content ブロックマークアップ.
+	 * @return \Generator 種類・ブロック名・属性・開始位置（バイト）・長さ（バイト）の配列。
+	 */
+	private static function tokens( $content ) {
+		$parser           = new \WP_Block_Parser();
+		$parser->document = $content;
+		$parser->offset   = 0;
+		while ( true ) {
+			$token = $parser->next_token();
+			if ( 'no-more-tokens' === $token[0] ) {
+				return;
+			}
+			// WordPress 6.9 のパーサーは、読む位置を呼び出し側で進める.
+			$parser->offset = $token[3] + $token[4];
+			yield $token;
+		}
+	}
+
+	/**
+	 * 旧形式のウィジェットのブロックが、どこかの階層にあるかを返す。
+	 *
+	 * @param string $content ブロックマークアップ.
+	 * @return bool あれば true。
+	 */
+	private static function has_legacy_block( $content ) {
+		foreach ( self::tokens( $content ) as $token ) {
+			if ( self::LEGACY_BLOCK === $token[1] ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * ブロックウィジェット 1 個をエリアの末尾へ作り、保存されたことを確かめる。
+	 *
+	 * 保存されなかった場合は、本体が作った新しい ID の配置を取り消す。
+	 *
+	 * @param string $area_id エリア ID.
+	 * @param string $content ブロックマークアップ.
+	 * @return array|\WP_Error 本体の応答またはエラー。
+	 */
+	private static function create_block_widget( $area_id, $content ) {
+		global $wp_registered_widgets;
+
+		$save = self::save_block(
+			'/wp/v2/widgets',
+			array(
+				'id_base'  => 'block',
+				'sidebar'  => $area_id,
+				'instance' => array( 'raw' => array( 'content' => $content ) ),
+			)
+		);
+
+		$error = $save['error'];
+		if ( ! $error && is_wp_error( $save['response'] ) ) {
+			return $save['response'];
+		}
+		$id = $error ? $save['id'] : $save['response']['id'];
+		if ( ! $error && ( null === self::stored_content( $id ) || wp_find_widgets_sidebar( $id ) !== $area_id ) ) {
+			$error = self::not_saved_error( true );
+		}
+		if ( ! $error ) {
+			return $save['response'];
+		}
+
+		// 本文の無い配置と、この処理の中の登録を残さない（本体の登録解除の関数は、同じ種類の保存処理まで外す）.
+		wp_assign_widget_to_sidebar( $id, '' );
+		unset( $wp_registered_widgets[ $id ] );
+		return $error;
+	}
+
+	/**
+	 * ブロックウィジェットの本文を書き換え、保存されたことを確かめる。
+	 *
+	 * @param array  $widget  書き換える前のウィジェットの応答.
+	 * @param string $content ブロックマークアップ.
+	 * @return array|\WP_Error 本体の応答またはエラー。
+	 */
+	private static function update_block_content( $widget, $content ) {
+		$before = self::block_content( $widget );
+		$save   = self::save_block( '/wp/v2/widgets/' . $widget['id'], array( 'instance' => array( 'raw' => array( 'content' => $content ) ) ) );
+		if ( $save['error'] ) {
+			return $save['error'];
+		}
+		if ( is_wp_error( $save['response'] ) ) {
+			return $save['response'];
+		}
+		// 同じ内容の再送と区別するため、変わるはずの本文が前のままの場合だけを失敗にする.
+		if ( ( $save['content'] ?? $content ) !== $before && self::stored_content( $widget['id'] ) === $before ) {
+			return self::not_saved_error( false );
+		}
+		return $save['response'];
+	}
+
+	/**
+	 * 本体 REST API で保存する間だけ、保存直前の値を確かめる。
+	 *
+	 * 旧形式のウィジェットを含むブロックは、保存直前の値でも保存しない。
+	 *
+	 * @param string $route  ルート.
+	 * @param array  $params パラメーター.
+	 * @return array 本体の応答（response）、対象の ID（id）、保存直前の本文（content）、保存を止めた場合のエラー（error）。
+	 */
+	private static function save_block( $route, $params ) {
+		$save     = array(
+			'id'      => '',
+			'content' => null,
+			'error'   => null,
+		);
+		$creating = isset( $params['id_base'] );
+		$check    = static function ( $instance, $new_instance, $old_instance, $widget ) use ( &$save, $creating ) {
+			if ( 'block' !== $widget->id_base ) {
+				return $instance;
+			}
+			$save['id'] = $widget->id_base . '-' . $widget->number;
+			if ( false === $instance ) {
+				$save['error'] = self::not_saved_error( $creating );
+				return false;
+			}
+			$save['content'] = (string) ( $instance['content'] ?? '' );
+			if ( self::has_legacy_block( $save['content'] ) ) {
+				$save['error'] = self::legacy_block_error();
+				return false;
+			}
+			return $instance;
+		};
+
+		// ほかのプラグインの変更を反映した最終値を見るため、最も遅い優先度で付ける.
+		add_filter( 'widget_update_callback', $check, PHP_INT_MAX, 4 );
+		try {
+			$save['response'] = self::request( 'POST', $route, $params );
+		} finally {
+			remove_filter( 'widget_update_callback', $check, PHP_INT_MAX );
+		}
+		return $save;
+	}
+
+	/**
+	 * 保存されているブロックウィジェットの本文を返す。
+	 *
+	 * @param string $widget_id ウィジェット ID.
+	 * @return string|null 本文。設定が保存されていなければ null。
+	 */
+	private static function stored_content( $widget_id ) {
+		global $wp_widget_factory;
+
+		$parsed    = wp_parse_widget_id( $widget_id );
+		$instances = $wp_widget_factory->get_widget_object( 'block' )->get_settings();
+		return $instances[ $parsed['number'] ]['content'] ?? null;
+	}
+
+	/**
+	 * 一覧に返すエリアの情報を組み立てる。
+	 *
+	 * @param array $sidebar サイドバーの情報.
+	 * @return array エリアの情報。
+	 */
+	private static function area_item( $sidebar ) {
+		return array(
+			'id'           => (string) $sidebar['id'],
+			'name'         => $sidebar['name'],
+			'description'  => $sidebar['description'],
+			'widget_count' => count( $sidebar['widgets'] ),
+		);
+	}
+
+	/**
+	 * エリアのウィジェットを本体 REST API で並び順に取得する。
+	 *
+	 * @param string $area_id エリア ID.
+	 * @return array|\WP_Error ウィジェットの配列またはエラー。
+	 */
+	private static function area_widgets( $area_id ) {
+		// 配列のキーが整数になる ID は、本体がエリアで絞り込めない.
+		if ( ! is_int( key( array( $area_id => true ) ) ) ) {
+			return self::request( 'GET', '/wp/v2/widgets', array( 'sidebar' => $area_id ) );
+		}
+		$sidebar = self::numeric_area( $area_id );
+		if ( is_wp_error( $sidebar ) ) {
+			return $sidebar;
+		}
+		$widgets = array();
+		foreach ( $sidebar['widgets'] as $widget_id ) {
+			$widget = self::find_widget( $widget_id );
+			if ( is_wp_error( $widget ) ) {
+				return $widget;
+			}
+			$widgets[] = $widget;
+		}
+		return $widgets;
+	}
+
+	/**
+	 * 数字だけの ID のエリアを取得する。
+	 *
+	 * @param string $area_id 登録済みのエリア ID.
+	 * @return array|\WP_Error サイドバーの情報またはエラー。
+	 */
+	private static function numeric_area( $area_id ) {
+		global $wp_registered_sidebars, $wp_registered_widgets;
+
+		$sidebar = self::request( 'GET', '/wp/v2/sidebars/' . $area_id );
+		if ( ! is_wp_error( $sidebar ) || 404 !== ( $sidebar->get_error_data()['status'] ?? 0 ) ) {
+			return $sidebar;
+		}
+
+		// ID を整数で登録したエリアは本体 REST API で取得できないため、登録内容と配置から組み立てる.
+		$placed = wp_get_sidebars_widgets()[ $area_id ] ?? array();
+		return array(
+			'id'          => $area_id,
+			'name'        => $wp_registered_sidebars[ $area_id ]['name'] ?? '',
+			'description' => (string) wp_sidebar_description( $area_id ),
+			'widgets'     => array_values( array_intersect( $placed, array_keys( $wp_registered_widgets ) ) ),
+		);
+	}
+
+	/**
+	 * 開始と終了が対応していないブロックのエラーを返す。
+	 *
+	 * @return \WP_Error エラー。
+	 */
+	private static function unbalanced_error() {
+		return AbilityCategory::vk_ai_connector_core_error( 'unbalanced_blocks', __( 'The content has a block that is not opened and closed correctly, so nothing was saved.', 'vk-ai-connector-core' ) );
+	}
+
+	/**
+	 * 旧形式のウィジェットを含むブロックのエラーを返す。
+	 *
+	 * @return \WP_Error エラー。
+	 */
+	private static function legacy_block_error() {
+		return AbilityCategory::vk_ai_connector_core_error(
+			'legacy_widget_block',
+			OauthConsentText::vk_ai_connector_core_join_sentences(
+				array(
+					__( 'Blocks that contain a legacy widget cannot be saved.', 'vk-ai-connector-core' ),
+					__( 'Nothing was saved.', 'vk-ai-connector-core' ),
+				)
+			)
+		);
+	}
+
+	/**
+	 * 本体が本文を保存しなかったエラーを返す。
+	 *
+	 * @param bool $creating 追加中なら true、書き換え中なら false.
+	 * @return \WP_Error エラー。
+	 */
+	private static function not_saved_error( $creating ) {
+		$message = $creating
+			? __( 'WordPress did not save the content of the new widget.', 'vk-ai-connector-core' )
+			: __( 'WordPress did not save the new content, so the widget was not changed.', 'vk-ai-connector-core' );
+		return AbilityCategory::vk_ai_connector_core_error( 'widget_not_saved', $message, 500 );
 	}
 
 	/**

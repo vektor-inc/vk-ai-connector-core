@@ -548,7 +548,7 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 	 * @return void
 	 */
 	public function test_cautions() {
-		$undo  = 'Text changes cannot be undone because widgets have no revision history.';
+		$undo  = 'Widgets have no revision history, so rewritten content (text, images, links, and so on) cannot be undone.';
 		$cases = array(
 			'add-widget-blocks'   => array( 'Changes appear on the live site immediately.', 'can replace the default content the theme shows there.' ),
 			'update-block-widget' => array( $undo, 'Tell the user this before you change a widget.', 'Changes appear on the live site immediately.' ),
@@ -562,7 +562,7 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 		$items = AiPermissions::items();
 		$this->assertStringContainsString( $undo, $items['update_block_widget']['note'] );
 		$this->assertStringContainsString( 'Changes appear on the site immediately.', $items['add_widget_blocks']['note'] );
-		$this->assertStringContainsString( 'restore removed widgets from Inactive Widgets.', $items['delete_widget']['note'] );
+		$this->assertStringContainsString( 'Removed widgets move to Inactive Widgets. You can restore them under Appearance > Widgets.', $items['delete_widget']['note'] );
 
 		// 許可画面の注意は、書き換えを任せている場合だけ出す.
 		$admin   = get_current_user_id();
@@ -571,6 +571,12 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( $warning, OauthConsentText::vk_ai_connector_core_get_consent_text() );
 		AiPermissions::save( $admin, 'select', array( 'add_widget_blocks' ) );
 		$this->assertStringNotContainsString( $warning, OauthConsentText::vk_ai_connector_core_get_consent_text() );
+
+		// 外したウィジェットを戻せることは、外すことを任せている場合だけ出す.
+		$restore = 'Widgets removed by the AI are kept in Inactive Widgets and can be restored.';
+		$this->assertStringNotContainsString( $restore, OauthConsentText::vk_ai_connector_core_get_consent_text() );
+		AiPermissions::save( $admin, 'select', array( 'delete_widget' ) );
+		$this->assertStringContainsString( $restore, OauthConsentText::vk_ai_connector_core_get_consent_text() );
 	}
 
 	/**
@@ -586,5 +592,346 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 			}
 		);
 		$this->assertSame( 'vkac_fail', $this->error_code( WidgetAbilities::list_areas() ) );
+	}
+
+	/**
+	 * 受け付ける形は元の文字列を保って切り出し、受け付けない形は何も保存しない。
+	 *
+	 * @return void
+	 */
+	public function test_add_blocks_content_shapes() {
+		$p       = $this->paragraph( 'ok' );
+		$group   = static function ( $inner ) {
+			return '<!-- wp:group --><div class="wp-block-group">' . $inner . '</div><!-- /wp:group -->';
+		};
+		$objects = '<!-- wp:vkac/box {"empty":{},"list":[],"nested":{"a":{}}} --><div></div><!-- /wp:vkac/box -->';
+		$mb      = '<!-- wp:paragraph {"title":"日本語😀"} --><p>マルチバイト😀</p><!-- /wp:paragraph -->';
+		$void    = '<!-- wp:search {"query":{}} /-->';
+		$spaced  = "<!--\twp:paragraph\n--><p>tab</p><!--\n/wp:paragraph\t-->";
+		$full    = '<!-- wp:core/paragraph --><p>core</p><!-- /wp:paragraph -->';
+		$bad     = 'vk_ai_connector_core_unbalanced_blocks';
+		$json    = 'vk_ai_connector_core_invalid_block_attributes';
+		$html    = 'vk_ai_connector_core_not_block_markup';
+		$empty   = 'vk_ai_connector_core_empty_widget_content';
+
+		// 期待値は、受け付ける場合は切り出した文字列の配列、断る場合はエラーコード.
+		$cases = array(
+			'1個'                   => array( $p, array( $p ) ),
+			'空白・改行を挟む 2 個'         => array( " \n" . $p . "\r\n\t " . $void . "\n", array( $p, $void ) ),
+			'間を空けない 2 個'           => array( $void . $p, array( $void, $p ) ),
+			'入れ子'                  => array( $group( $p . $void ) . $p, array( $group( $p . $void ), $p ) ),
+			'同じ名前の入れ子'             => array( $group( $group( $p ) ), array( $group( $group( $p ) ) ) ),
+			'空のオブジェクトと配列・名前空間'     => array( $objects, array( $objects ) ),
+			'マルチバイト文字'             => array( $mb . "\n" . $mb, array( $mb, $mb ) ),
+			'区切りの中のタブと改行'          => array( $spaced, array( $spaced ) ),
+			'core/ の有無が開始と終了で違う'   => array( $full, array( $full ) ),
+			'中の HTML に区切りでないコメント'  => array( $group( '<!-- note -->' ), array( $group( '<!-- note -->' ) ) ),
+			'終了が足りない'              => array( '<!-- wp:paragraph --><p>a</p>', $bad ),
+			'2個目が閉じていない'           => array( $p . '<!-- wp:paragraph --><p>a</p>', $bad ),
+			'入れ子の内側が閉じていない'        => array( $group( '<!-- wp:paragraph --><p>a</p>' ), $bad ),
+			'同じ名前の入れ子で終了が 1 つ足りない' => array( '<!-- wp:group -->' . $group( $p ), $bad ),
+			'終了が余る'                => array( $p . '<!-- /wp:paragraph -->', $bad ),
+			'終了だけ'                 => array( '<!-- /wp:paragraph -->', $bad ),
+			'終了の名前が違う'             => array( '<!-- wp:paragraph --><p>a</p><!-- /wp:heading -->', $bad ),
+			'終了の名前空間が違う'           => array( '<!-- wp:vkac/box -->a<!-- /wp:other/box -->', $bad ),
+			'入れ子の終了の順が違う'          => array( '<!-- wp:group --><!-- wp:quote --><!-- /wp:group --><!-- /wp:quote -->', $bad ),
+			'属性の JSON が壊れている'      => array( '<!-- wp:paragraph {"a":} --><p>a</p><!-- /wp:paragraph -->', $json ),
+			'自己終了の属性の JSON が壊れている' => array( '<!-- wp:search {"a":} /-->', $json ),
+			'属性の括弧が閉じていない'         => array( '<!-- wp:search {"a":1 /-->', $html ),
+			'大文字のブロック名'            => array( '<!-- wp:Paragraph /-->', $html ),
+			'前に HTML'              => array( '<p>raw</p>' . $p, $html ),
+			'間に HTML'              => array( $p . '<p>raw</p>' . $p, $html ),
+			'後ろに HTML'             => array( $p . '<p>raw</p>', $html ),
+			'前に区切りでないコメント'         => array( '<!-- note -->' . $p, $html ),
+			'空'                    => array( '', $empty ),
+			'空白と改行だけ'              => array( " \n\t ", $empty ),
+		);
+		foreach ( $cases as $label => list( $content, $expected ) ) {
+			$before = $this->stored();
+			$result = $this->run_tool(
+				'add-widget-blocks',
+				array(
+					'area_id' => self::AREA,
+					'content' => $content,
+				)
+			);
+			if ( is_string( $expected ) ) {
+				$this->assertSame( $expected, $this->error_code( $result ), $label );
+				$this->assertSame( $before, $this->stored(), $label );
+				continue;
+			}
+			$this->assertNotWPError( $result, $label );
+			$this->assertSame( $expected, array_column( $result['added'], 'content' ), $label );
+
+			// 切り出した 1 個ずつの解析結果が、全体の解析結果と一致することを確かめる.
+			$whole = array_values( array_filter( parse_blocks( $content ), static fn( $block ) => null !== $block['blockName'] ) );
+			$this->assertEquals( $whole, array_merge( ...array_map( 'parse_blocks', $expected ) ), $label );
+		}
+	}
+
+	/**
+	 * 書き換えでも壊れたブロックは断り、元の本文を残す。受け付ける本文は書き方を変えない。
+	 *
+	 * @return void
+	 */
+	public function test_update_widget_content_shapes() {
+		$id     = $this->add( $this->paragraph( 'before' ) )[0];
+		$before = $this->stored();
+		$cases  = array(
+			'閉じていない'   => array( '<!-- wp:paragraph --><p>a</p>', 'vk_ai_connector_core_unbalanced_blocks' ),
+			'終了の名前が違う' => array( '<!-- wp:paragraph --><p>a</p><!-- /wp:heading -->', 'vk_ai_connector_core_unbalanced_blocks' ),
+			'属性の JSON' => array( '<!-- wp:search {"a":} /-->', 'vk_ai_connector_core_invalid_block_attributes' ),
+		);
+		foreach ( $cases as $label => list( $content, $code ) ) {
+			$input = array(
+				'widget_id' => $id,
+				'content'   => $content,
+			);
+			$this->assertSame( $code, $this->error_code( $this->run_tool( 'update-block-widget', $input ) ), $label );
+			$this->assertSame( $before, $this->stored(), $label );
+		}
+
+		$content = '<!-- wp:vkac/box {"empty":{},"list":[]} /-->';
+		$result  = $this->run_tool(
+			'update-block-widget',
+			array(
+				'widget_id' => $id,
+				'content'   => $content,
+			)
+		);
+		$this->assertSame( $content, $result['content'] );
+		$this->assertSame( $content, get_option( 'widget_block' )[ (int) substr( $id, 6 ) ]['content'] );
+	}
+
+	/**
+	 * 旧形式のウィジェットを含むブロックは、どの階層にあっても保存しない。
+	 *
+	 * @return void
+	 */
+	public function test_legacy_widget_block_rejected() {
+		$id     = $this->add( $this->paragraph( 'before' ) )[0];
+		$before = $this->stored();
+		$legacy = '<!-- wp:legacy-widget {"idBase":"text"} /-->';
+		$cases  = array(
+			'自己終了'        => $legacy,
+			'core/ を付ける'  => '<!-- wp:core/legacy-widget /-->',
+			'区切りの中のタブと改行' => "<!--\twp:legacy-widget\n/-->",
+			'開始と終了'       => '<!-- wp:legacy-widget -->a<!-- /wp:legacy-widget -->',
+			'入れ子'         => '<!-- wp:group --><div><!-- wp:group --><div>' . $legacy . '</div><!-- /wp:group --></div><!-- /wp:group -->',
+			'2個目'         => $this->paragraph( 'ok' ) . $legacy,
+		);
+		foreach ( $cases as $label => $content ) {
+			$inputs = array(
+				'add-widget-blocks'   => array(
+					'area_id' => self::AREA,
+					'content' => $content,
+				),
+				'update-block-widget' => array(
+					'widget_id' => $id,
+					'content'   => $content,
+				),
+			);
+			foreach ( $inputs as $tool => $input ) {
+				$this->assertSame( 'vk_ai_connector_core_legacy_widget_block', $this->error_code( $this->run_tool( $tool, $input ) ), $label );
+				$this->assertSame( $before, $this->stored(), $label );
+			}
+		}
+	}
+
+	/**
+	 * 保存直前の本文が旧形式のウィジェットを含む場合も保存しない。
+	 *
+	 * @return void
+	 */
+	public function test_legacy_widget_block_rejected_before_save() {
+		$id     = $this->add( $this->paragraph( 'before' ) )[0];
+		$placed = wp_get_sidebars_widgets()[ self::AREA ];
+		$filter = static function ( $instance ) {
+			$instance['content'] = '<!-- wp:legacy-widget {"idBase":"text"} /-->';
+			return $instance;
+		};
+		add_filter( 'widget_update_callback', $filter );
+		$updated = $this->run_tool(
+			'update-block-widget',
+			array(
+				'widget_id' => $id,
+				'content'   => $this->paragraph( 'after' ),
+			)
+		);
+		$added   = $this->without_core_warning(
+			function () {
+				return $this->run_tool(
+					'add-widget-blocks',
+					array(
+						'area_id' => self::AREA,
+						'content' => $this->paragraph( 'after' ),
+					)
+				);
+			}
+		);
+		remove_filter( 'widget_update_callback', $filter );
+
+		$this->assertSame( 'vk_ai_connector_core_legacy_widget_block', $this->error_code( $updated ) );
+		$this->assertSame( 'vk_ai_connector_core_widget_add_incomplete', $this->error_code( $added ) );
+		$this->assertSame( $placed, array_values( wp_get_sidebars_widgets()[ self::AREA ] ) );
+		$this->assertSame( $this->paragraph( 'before' ), get_option( 'widget_block' )[ (int) substr( $id, 6 ) ]['content'] );
+	}
+
+	/**
+	 * 保存が取り消された追加は、本文の無い配置を残さず、追加できた分を返す。
+	 *
+	 * @return void
+	 */
+	public function test_add_blocks_cancelled_save() {
+		$existing = $this->add( $this->paragraph( 'existing' ) )[0];
+		$seen     = array();
+		$filter   = static function ( $instance, $new_instance ) use ( &$seen ) {
+			$seen[] = $new_instance['content'];
+			return false !== strpos( $new_instance['content'], 'second' ) ? false : $instance;
+		};
+		add_filter( 'widget_update_callback', $filter, 10, 2 );
+		$error = $this->without_core_warning(
+			function () {
+				return $this->run_tool(
+					'add-widget-blocks',
+					array(
+						'area_id' => self::AREA,
+						'content' => $this->paragraph( 'first' ) . $this->paragraph( 'second' ) . $this->paragraph( 'third' ),
+					)
+				);
+			}
+		);
+		remove_filter( 'widget_update_callback', $filter );
+
+		$this->assertSame( 'vk_ai_connector_core_widget_add_incomplete', $this->error_code( $error ) );
+		$this->assertSame( 2, $error->get_error_data()['failed_position'] );
+		$added = $error->get_error_data()['added_ids'];
+		$this->assertCount( 1, $added );
+		$this->assertCount( 2, $seen, '3 個目は保存しない' );
+		$this->assertSame( array( $existing, $added[0] ), array_values( wp_get_sidebars_widgets()[ self::AREA ] ) );
+		// 取り消した ID は、設定も配置も残らない.
+		$cancelled = 'block-' . ( (int) substr( $added[0], 6 ) + 1 );
+		$this->assertArrayNotHasKey( (int) substr( $cancelled, 6 ), get_option( 'widget_block' ) );
+		$this->assertNull( wp_find_widgets_sidebar( $cancelled ) );
+		$this->assertFalse( has_filter( 'widget_update_callback' ), '確認用のフィルターを残さない' );
+	}
+
+	/**
+	 * 取り消された書き換えはエラーにし、同じ内容の再送と本体の無害化は成功にする。
+	 *
+	 * @return void
+	 */
+	public function test_update_widget_cancelled_save() {
+		$content = $this->paragraph( 'before' );
+		$id      = $this->add( $content )[0];
+		$input   = array(
+			'widget_id' => $id,
+			'content'   => $this->paragraph( 'after' ),
+		);
+		$before  = $this->stored();
+
+		// フィルターで false を返す場合と、オプションの保存が止められる場合.
+		$cancels = array(
+			'widget_update_callback'         => '__return_false',
+			'pre_update_option_widget_block' => static function ( $value, $old_value ) {
+				return $old_value;
+			},
+		);
+		foreach ( $cancels as $hook => $callback ) {
+			add_filter( $hook, $callback, 10, 2 );
+			$result = $this->run_tool( 'update-block-widget', $input );
+			remove_filter( $hook, $callback );
+			$this->assertSame( 'vk_ai_connector_core_widget_not_saved', $this->error_code( $result ), $hook );
+			$this->assertSame( $before, $this->stored(), $hook );
+		}
+
+		$input['content'] = $content;
+		$this->assertSame( $content, $this->run_tool( 'update-block-widget', $input )['content'] );
+
+		// 無害化した結果が今の本文と同じになる再送も成功にする.
+		add_filter(
+			'map_meta_cap',
+			static function ( $caps, $cap ) {
+				return 'unfiltered_html' === $cap ? array( 'do_not_allow' ) : $caps;
+			},
+			10,
+			2
+		);
+		$input['content'] = '<!-- wp:paragraph --><p>before<script></script></p><!-- /wp:paragraph -->';
+		$result           = $this->run_tool( 'update-block-widget', $input );
+		remove_all_filters( 'map_meta_cap' );
+		$this->assertSame( $content, $result['content'] );
+	}
+
+	/**
+	 * 数字だけの ID のエリアでも、件数・ID・順序が一致する。
+	 *
+	 * @return void
+	 */
+	public function test_numeric_area_id() {
+		foreach ( array( '123', 456 ) as $registered_id ) {
+			$area_id = (string) $registered_id;
+			register_sidebar(
+				array(
+					'id'          => $registered_id,
+					'name'        => 'Numeric area',
+					'description' => 'Numeric description',
+				)
+			);
+			$added  = $this->run_tool(
+				'add-widget-blocks',
+				array(
+					'area_id' => $area_id,
+					'content' => $this->paragraph( 'one' ) . $this->paragraph( 'two' ),
+				)
+			);
+			$ids    = array_column( $added['added'], 'id' );
+			$listed = array_column( $this->run_tool( 'list-widget-areas' )['items'], null, 'id' );
+			$got    = $this->run_tool( 'get-widget-area', array( 'area_id' => $area_id ) );
+
+			$this->assertSame( $area_id, $added['area_id'] );
+			$this->assertSame(
+				array(
+					'id'           => $area_id,
+					'name'         => 'Numeric area',
+					'description'  => 'Numeric description',
+					'widget_count' => 2,
+				),
+				$listed[ $registered_id ]
+			);
+			$this->assertSame( $ids, array_column( $got['widgets'], 'id' ) );
+
+			$updated = $this->run_tool(
+				'update-block-widget',
+				array(
+					'widget_id' => $ids[0],
+					'content'   => $this->paragraph( 'changed' ),
+				)
+			);
+			$this->assertSame( $area_id, $updated['area_id'] );
+			$deleted = $this->run_tool( 'delete-widget', array( 'widget_id' => $ids[0] ) );
+			$this->assertSame( $area_id, $deleted['previous_area_id'] );
+			$this->assertSame( array( $ids[1] ), array_column( $this->run_tool( 'get-widget-area', array( 'area_id' => $area_id ) )['widgets'], 'id' ) );
+			unregister_sidebar( $area_id );
+		}
+	}
+
+	/**
+	 * 保存を取り消した追加で本体が出す、設定が無いことの警告を除いて実行する。
+	 *
+	 * @param callable $callback 実行する処理.
+	 * @return mixed 結果.
+	 */
+	private function without_core_warning( $callback ) {
+		set_error_handler( // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- 本体の警告だけを抑える.
+			static function ( $severity, $message, $file ) {
+				return false !== strpos( $file, 'class-wp-rest-widgets-controller.php' );
+			}
+		);
+		try {
+			return $callback();
+		} finally {
+			restore_error_handler();
+		}
 	}
 }

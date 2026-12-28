@@ -276,7 +276,7 @@ class AiPermissions {
 				'note'  => OauthConsentText::vk_ai_connector_core_join_sentences(
 					array(
 						__( 'Changes appear on the site immediately.', 'vk-ai-connector-core' ),
-						__( 'Text changes cannot be undone because widgets have no revision history.', 'vk-ai-connector-core' ),
+						__( 'Widgets have no revision history, so rewritten content (text, images, links, and so on) cannot be undone.', 'vk-ai-connector-core' ),
 					)
 				),
 			),
@@ -286,7 +286,8 @@ class AiPermissions {
 				'note'  => OauthConsentText::vk_ai_connector_core_join_sentences(
 					array(
 						__( 'Changes appear on the site immediately.', 'vk-ai-connector-core' ),
-						__( 'A person can restore removed widgets from Inactive Widgets.', 'vk-ai-connector-core' ),
+						__( 'Removed widgets move to Inactive Widgets.', 'vk-ai-connector-core' ),
+						__( 'You can restore them under Appearance > Widgets.', 'vk-ai-connector-core' ),
 					)
 				),
 			),

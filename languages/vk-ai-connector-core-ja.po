@@ -1118,13 +1118,16 @@ msgid "Rewrite block widgets"
 msgstr "ブロックウィジェットの中身を書き換える"
 
 msgid "Remove widgets from widget areas"
-msgstr "ウィジェットエリアからウィジェットを削除"
+msgstr "ウィジェットをエリアから外す"
 
-msgid "Text changes cannot be undone because widgets have no revision history."
-msgstr "ウィジェットには履歴が無いため、文章の変更は元に戻せません。"
+msgid "Widgets have no revision history, so rewritten content (text, images, links, and so on) cannot be undone."
+msgstr "ウィジェットには編集履歴が無いため、書き換えた内容（文章・画像・リンクなど）は元に戻せません。"
 
-msgid "A person can restore removed widgets from Inactive Widgets."
-msgstr "削除したウィジェットは、「使用停止中のウィジェット」から人が戻せます。"
+msgid "Removed widgets move to Inactive Widgets."
+msgstr "外したウィジェットは「使用停止中のウィジェット」に移ります。"
+
+msgid "You can restore them under Appearance > Widgets."
+msgstr "管理画面の「外観 > ウィジェット」で元に戻せます。"
 
 msgid "Rewriting block widgets cannot be undone."
 msgstr "ブロックウィジェットの書き換えは元に戻せません。"
@@ -1216,3 +1219,24 @@ msgstr "理由: %s"
 
 msgid "The widget area does not exist; list the widget areas first."
 msgstr "指定したウィジェットエリアが存在しません。先にウィジェットエリアの一覧を取得してください。"
+
+msgid "Widgets removed by the AI are kept in Inactive Widgets and can be restored."
+msgstr "AI が外したウィジェットは「使用停止中のウィジェット」に残り、元に戻せます。"
+
+msgid "The content has a block with invalid attribute JSON, so nothing was saved."
+msgstr "属性の JSON が壊れているブロックがあるため、何も保存していません。"
+
+msgid "The content has a block that is not opened and closed correctly, so nothing was saved."
+msgstr "開始と終了が対応していないブロックがあるため、何も保存していません。"
+
+msgid "Blocks that contain a legacy widget cannot be saved."
+msgstr "旧形式のウィジェットを含むブロックは保存できません。"
+
+msgid "Nothing was saved."
+msgstr "何も保存していません。"
+
+msgid "WordPress did not save the content of the new widget."
+msgstr "WordPress が新しいウィジェットの本文を保存しませんでした。"
+
+msgid "WordPress did not save the new content, so the widget was not changed."
+msgstr "WordPress が新しい本文を保存しなかったため、ウィジェットは変更していません。"
