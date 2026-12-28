@@ -1235,6 +1235,9 @@ msgstr "旧形式のウィジェットを含むブロックは保存できませ
 msgid "Nothing was saved."
 msgstr "何も保存していません。"
 
+msgid "The new widget was not placed in the widget area."
+msgstr "新しいウィジェットはウィジェットエリアに配置されませんでした。"
+
 msgid "WordPress did not save the content of the new widget."
 msgstr "WordPress が新しいウィジェットの本文を保存しませんでした。"
 

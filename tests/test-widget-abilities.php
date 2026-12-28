@@ -758,16 +758,12 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 				'content'   => $this->paragraph( 'after' ),
 			)
 		);
-		$added   = $this->without_core_warning(
-			function () {
-				return $this->run_tool(
-					'add-widget-blocks',
-					array(
-						'area_id' => self::AREA,
-						'content' => $this->paragraph( 'after' ),
-					)
-				);
-			}
+		$added   = $this->run_tool(
+			'add-widget-blocks',
+			array(
+				'area_id' => self::AREA,
+				'content' => $this->paragraph( 'after' ),
+			)
 		);
 		remove_filter( 'widget_update_callback', $filter );
 
@@ -790,16 +786,12 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 			return false !== strpos( $new_instance['content'], 'second' ) ? false : $instance;
 		};
 		add_filter( 'widget_update_callback', $filter, 10, 2 );
-		$error = $this->without_core_warning(
-			function () {
-				return $this->run_tool(
-					'add-widget-blocks',
-					array(
-						'area_id' => self::AREA,
-						'content' => $this->paragraph( 'first' ) . $this->paragraph( 'second' ) . $this->paragraph( 'third' ),
-					)
-				);
-			}
+		$error = $this->run_tool(
+			'add-widget-blocks',
+			array(
+				'area_id' => self::AREA,
+				'content' => $this->paragraph( 'first' ) . $this->paragraph( 'second' ) . $this->paragraph( 'third' ),
+			)
 		);
 		remove_filter( 'widget_update_callback', $filter );
 
@@ -917,21 +909,335 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * 保存を取り消した追加で本体が出す、設定が無いことの警告を除いて実行する。
+	 * ほかのプラグインが保存する値を変える組み合わせごとに、成否と保存内容を確かめる。
 	 *
-	 * @param callable $callback 実行する処理.
-	 * @return mixed 結果.
+	 * @return void
 	 */
-	private function without_core_warning( $callback ) {
-		set_error_handler( // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- 本体の警告だけを抑える.
-			static function ( $severity, $message, $file ) {
-				return false !== strpos( $file, 'class-wp-rest-widgets-controller.php' );
-			}
+	public function test_save_results_with_other_filters() {
+		$old     = $this->paragraph( 'old' );
+		$new     = $this->paragraph( 'new' );
+		$other   = $this->paragraph( 'other' );
+		$replace = static function ( $content ) {
+			return static function ( $instance ) use ( $content ) {
+				$instance['content'] = $content;
+				return $instance;
+			};
+		};
+		$filters = array(
+			'何もしない'          => null,
+			'false を返す'      => '__return_false',
+			'旧設定を返す'         => static function ( $instance, $new_instance, $old_instance ) {
+				return $old_instance;
+			},
+			'本文の無い値を返す'      => '__return_empty_array',
+			'本文を空にする'        => $replace( '' ),
+			'別の内容に変える'       => $replace( $other ),
+			'オプションの保存が止められる' => 'option',
 		);
+		// 期待値は、書き換えと追加それぞれの保存後の本文。null は失敗して何も変わらないこと.
+		$expected = array(
+			'何もしない'          => array( $new, $new ),
+			'false を返す'      => array( null, null ),
+			'旧設定を返す'         => array( null, null ),
+			'本文の無い値を返す'      => array( null, null ),
+			'本文を空にする'        => array( '', '' ),
+			'別の内容に変える'       => array( $other, $other ),
+			'オプションの保存が止められる' => array( null, null ),
+		);
+		$keep     = static function ( $value, $old_value ) {
+			return $old_value;
+		};
+		foreach ( $filters as $label => $filter ) {
+			foreach ( array( 'update-block-widget', 'add-widget-blocks' ) as $index => $tool ) {
+				$id     = $this->add( $old )[0];
+				$before = $this->stored();
+				$hook   = 'option' === $filter ? 'pre_update_option_widget_block' : 'widget_update_callback';
+				$call   = 'option' === $filter ? $keep : $filter;
+				if ( $call ) {
+					add_filter( $hook, $call, 10, '__return_false' === $call || '__return_empty_array' === $call ? 0 : ( 'option' === $filter ? 2 : 3 ) );
+				}
+				$input  = 0 === $index ? array( 'widget_id' => $id ) : array( 'area_id' => self::AREA );
+				$result = $this->run_tool( $tool, $input + array( 'content' => $new ) );
+				if ( $call ) {
+					remove_filter( $hook, $call );
+				}
+
+				$message = $label . ' / ' . $tool;
+				$content = $expected[ $label ][ $index ];
+				if ( null === $content ) {
+					$code = 0 === $index ? 'vk_ai_connector_core_widget_not_saved' : 'vk_ai_connector_core_widget_add_incomplete';
+					$this->assertSame( $code, $this->error_code( $result ), $message );
+					$this->assertEquals( $before, $this->stored(), $message );
+					continue;
+				}
+				$this->assertNotWPError( $result, $message );
+				$saved = 0 === $index ? $result : $result['added'][0];
+				$this->assertSame( $content, $saved['content'], $message );
+				$this->assertSame( $content, get_option( 'widget_block' )[ (int) substr( $saved['id'], 6 ) ]['content'], $message );
+			}
+		}
+	}
+
+	/**
+	 * 本文が変わらないはずの再送は、旧設定を返すフィルターがあっても成功にする。
+	 *
+	 * @return void
+	 */
+	public function test_update_widget_resend_with_old_instance_filter() {
+		$content = $this->paragraph( 'same' );
+		$id      = $this->add( $content )[0];
+		$filter  = static function ( $instance, $new_instance, $old_instance ) {
+			return $old_instance;
+		};
+		add_filter( 'widget_update_callback', $filter, 10, 3 );
+		$result = $this->run_tool(
+			'update-block-widget',
+			array(
+				'widget_id' => $id,
+				'content'   => $content,
+			)
+		);
+		remove_filter( 'widget_update_callback', $filter );
+		$this->assertSame( $content, $result['content'] );
+	}
+
+	/**
+	 * 取り消した追加は配置を一度も書き込まず、同じ処理の中の次の追加と取得が正しく動く。
+	 *
+	 * @return void
+	 */
+	public function test_add_blocks_after_cancelled_save() {
+		$existing = $this->add( $this->paragraph( 'existing' ) )[0];
+		$writes   = 0;
+		$cancel   = false;
+		$filter   = static function ( $instance, $new_instance ) use ( &$cancel ) {
+			$cancel = false !== strpos( $new_instance['content'], 'second' );
+			return $cancel ? false : $instance;
+		};
+		$count    = static function () use ( &$writes, &$cancel ) {
+			$writes += $cancel ? 1 : 0;
+		};
+		add_filter( 'widget_update_callback', $filter, 10, 2 );
+		add_action( 'update_option_sidebars_widgets', $count );
+		$error = $this->run_tool(
+			'add-widget-blocks',
+			array(
+				'area_id' => self::AREA,
+				'content' => $this->paragraph( 'first' ) . $this->paragraph( 'second' ),
+			)
+		);
+		remove_filter( 'widget_update_callback', $filter );
+		remove_action( 'update_option_sidebars_widgets', $count );
+
+		$this->assertSame( 0, $writes );
+		$this->assertFalse( has_filter( 'pre_update_option_sidebars_widgets' ) );
+		$first = $error->get_error_data()['added_ids'][0];
+		$next  = $this->add( $this->paragraph( 'next' ) )[0];
+		$got   = $this->run_tool( 'get-widget-area', array( 'area_id' => self::AREA ) );
+		$this->assertSame( array( $existing, $first, $next ), array_column( $got['widgets'], 'id' ) );
+		$this->assertSame( $this->paragraph( 'next' ), $got['widgets'][2]['content'] );
+	}
+
+	/**
+	 * 途中で例外が起きても、保存の間だけ付けたフィルターを外す。
+	 *
+	 * @return void
+	 */
+	public function test_save_removes_filters_on_exception() {
+		$filter = static function () {
+			throw new RuntimeException( 'stop' );
+		};
+		add_filter( 'widget_update_callback', $filter );
+		$level = ob_get_level();
 		try {
-			return $callback();
-		} finally {
-			restore_error_handler();
+			WidgetAbilities::add_blocks(
+				array(
+					'area_id' => self::AREA,
+					'content' => $this->paragraph( 'a' ),
+				)
+			);
+			$this->fail( '例外が起きること' );
+		} catch ( RuntimeException $e ) {
+			$this->assertSame( 'stop', $e->getMessage() );
+		}
+		// 本体が開始した出力の取り込みを閉じる.
+		while ( ob_get_level() > $level ) {
+			ob_end_clean();
+		}
+		remove_filter( 'widget_update_callback', $filter );
+		$this->assertFalse( has_filter( 'widget_update_callback' ) );
+		$this->assertFalse( has_filter( 'pre_update_option_sidebars_widgets' ) );
+	}
+
+	/**
+	 * 参照先は本体が表示する条件でたどり、旧形式のウィジェットを含めば保存しない。
+	 *
+	 * @return void
+	 */
+	public function test_referenced_legacy_widget_block() {
+		$legacy = '<!-- wp:legacy-widget {"idBase":"text"} /-->';
+		$plain  = $this->paragraph( 'plain' );
+		$group  = static function ( $inner ) {
+			return '<!-- wp:group --><div class="wp-block-group">' . $inner . '</div><!-- /wp:group -->';
+		};
+		$post   = static function ( $content, $type = 'wp_block', $args = array() ) {
+			$id = self::factory()->post->create(
+				$args + array(
+					'post_type'   => $type,
+					'post_status' => 'publish',
+				)
+			);
+			global $wpdb;
+			// 本文を投稿の保存処理に変えられないように直接書く.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- テストの投稿本文をそのまま置く.
+			$wpdb->update( $wpdb->posts, array( 'post_content' => $content ), array( 'ID' => $id ) );
+			clean_post_cache( $id );
+			return $id;
+		};
+		$ref    = static function ( $id ) {
+			return '<!-- wp:block {"ref":' . $id . '} /-->';
+		};
+		$part   = static function ( $slug, $content, $status = 'publish' ) use ( $post ) {
+			$id = $post(
+				$content,
+				'wp_template_part',
+				array(
+					'post_name'   => $slug,
+					'post_status' => $status,
+				)
+			);
+			wp_set_object_terms( $id, get_stylesheet(), 'wp_theme' );
+			return '<!-- wp:template-part {"slug":"' . $slug . '"} /-->';
+		};
+		$nav    = static function ( $attrs, $inner = '' ) {
+			$head = '<!-- wp:navigation ' . wp_json_encode( (object) $attrs );
+			return '' === $inner ? $head . ' /-->' : $head . ' -->' . $inner . '<!-- /wp:navigation -->';
+		};
+
+		register_block_pattern(
+			'vkac/legacy',
+			array(
+				'title'   => 'Legacy',
+				'content' => $group( $legacy ),
+			)
+		);
+		register_block_pattern(
+			'vkac/plain',
+			array(
+				'title'   => 'Plain',
+				'content' => $plain,
+			)
+		);
+		register_block_pattern(
+			'vkac/loop',
+			array(
+				'title'   => 'Loop',
+				'content' => '<!-- wp:pattern {"slug":"vkac/loop"} /-->',
+			)
+		);
+
+		$bad_post  = $post( $group( $legacy ) );
+		$good_post = $post( $plain );
+		$loop_a    = $post( '' );
+		$loop_b    = $post( $ref( $loop_a ) );
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- テストの投稿本文をそのまま置く.
+		$wpdb->update( $wpdb->posts, array( 'post_content' => $ref( $loop_b ) ), array( 'ID' => $loop_a ) );
+		clean_post_cache( $loop_a );
+
+		$old_menu = $post( $plain, 'wp_navigation', array( 'post_date' => '2001-01-01 00:00:00' ) );
+		$bad_menu = $post( $legacy, 'wp_navigation', array( 'post_date' => '2000-01-01 00:00:00' ) );
+		$draft    = $post( $legacy, 'wp_navigation', array( 'post_status' => 'draft' ) );
+
+		// 期待値は、true なら保存しない.
+		$cases = array(
+			'同期パターン'          => array( $ref( $bad_post ), true ),
+			'同期パターン（旧形式なし）'   => array( $ref( $good_post ), false ),
+			'入れ子の中の同期パターン'    => array( $group( $ref( $bad_post ) ), true ),
+			'参照先がさらに参照'       => array( $ref( $post( $group( $ref( $bad_post ) ) ) ), true ),
+			'循環（旧形式なし）'       => array( $ref( $loop_a ), false ),
+			'存在しない同期パターン'     => array( $ref( 999999 ), false ),
+			'下書きの同期パターン'      => array( $ref( $post( $legacy, 'wp_block', array( 'post_status' => 'draft' ) ) ), false ),
+			'非公開の同期パターン'      => array( $ref( $post( $legacy, 'wp_block', array( 'post_status' => 'private' ) ) ), false ),
+			'パスワード付きの同期パターン'  => array( $ref( $post( $legacy, 'wp_block', array( 'post_password' => 'x' ) ) ), false ),
+			'パターン以外の投稿を参照'    => array( $ref( $post( $legacy, 'post' ) ), false ),
+			'登録パターン'          => array( '<!-- wp:pattern {"slug":"vkac/legacy"} /-->', true ),
+			'登録パターン（旧形式なし）'   => array( '<!-- wp:pattern {"slug":"vkac/plain"} /-->', false ),
+			'登録パターンの循環'       => array( '<!-- wp:pattern {"slug":"vkac/loop"} /-->', false ),
+			'未登録のパターン'        => array( '<!-- wp:pattern {"slug":"vkac/missing"} /-->', false ),
+			'DB のテンプレートパーツ'   => array( $part( 'vkac-db-legacy', $legacy ), true ),
+			'DB のパーツ（旧形式なし）'  => array( $part( 'vkac-db-plain', $plain ), false ),
+			'DB のパーツがさらに参照'   => array( $part( 'vkac-db-nested', $ref( $bad_post ) ), true ),
+			'下書きのパーツ'         => array( $part( 'vkac-db-draft', $legacy, 'draft' ), false ),
+			'DB がファイルより優先'    => array( $part( 'vkac-legacy-override', $plain ), false ),
+			'ファイルのテンプレートパーツ'  => array( '<!-- wp:template-part {"slug":"vkac-legacy"} /-->', true ),
+			'ファイルのパーツ（旧形式なし）' => array( '<!-- wp:template-part {"slug":"vkac-plain"} /-->', false ),
+			'別テーマのパーツ'        => array( '<!-- wp:template-part {"slug":"vkac-legacy","theme":"other"} /-->', false ),
+			'存在しないパーツ'        => array( '<!-- wp:template-part {"slug":"vkac-missing"} /-->', false ),
+			'ナビゲーションの参照'      => array( $nav( array( 'ref' => $bad_menu ) ), true ),
+			'ナビゲーションの旧属性名'    => array( $nav( array( 'navigationMenuId' => $bad_menu ) ), true ),
+			'ナビゲーション（旧形式なし）'  => array( $nav( array( 'ref' => $old_menu ) ), false ),
+			'存在しないメニュー'       => array( $nav( array( 'ref' => 999999 ) ), false ),
+			'下書きのメニューは最新で代用'  => array( $nav( array( 'ref' => $draft ) ), false ),
+			'指定なしは最新のメニュー'    => array( $nav( array() ), false ),
+			'オーバーレイのパーツ'      => array(
+				$nav(
+					array(
+						'ref'     => $old_menu,
+						'overlay' => 'vkac-legacy',
+					)
+				),
+				true,
+			),
+		);
+
+		// 基準は本体の描画。旧形式のウィジェットのブロックが描画される内容だけを断る.
+		$rendered = 0;
+		$spy      = static function ( $html ) use ( &$rendered ) {
+			++$rendered;
+			return $html;
+		};
+		add_filter( 'render_block_core/legacy-widget', $spy );
+		foreach ( $cases as $label => list( $content, $rejected ) ) {
+			$rendered = 0;
+			do_blocks( $content );
+			$this->assertSame( $rejected, $rendered > 0, '本体の描画: ' . $label );
+		}
+		remove_filter( 'render_block_core/legacy-widget', $spy );
+
+		$id = $this->add( $this->paragraph( 'before' ) )[0];
+		foreach ( $cases as $label => list( $content, $rejected ) ) {
+			foreach ( array( 'add-widget-blocks', 'update-block-widget' ) as $tool ) {
+				$input  = 'add-widget-blocks' === $tool ? array( 'area_id' => self::AREA ) : array( 'widget_id' => $id );
+				$before = $this->stored();
+				$result = $this->run_tool( $tool, $input + array( 'content' => $content ) );
+				if ( $rejected ) {
+					$this->assertSame( 'vk_ai_connector_core_legacy_widget_block', $this->error_code( $result ), $label );
+					$this->assertSame( $before, $this->stored(), $label );
+				} else {
+					$this->assertNotWPError( $result, $label );
+				}
+			}
+		}
+
+		// 最新のメニューが旧形式を含む場合は、指定なしと下書きの指定を断る.
+		$post( $legacy, 'wp_navigation', array( 'post_date' => '2002-01-01 00:00:00' ) );
+		foreach ( array( $nav( array() ), $nav( array( 'ref' => $draft ) ) ) as $content ) {
+			$input = array(
+				'widget_id' => $id,
+				'content'   => $content,
+			);
+			$this->assertSame( 'vk_ai_connector_core_legacy_widget_block', $this->error_code( $this->run_tool( 'update-block-widget', $input ) ), $content );
+		}
+		// 中身のあるナビゲーションは最新のメニューを使わない.
+		$input = array(
+			'widget_id' => $id,
+			'content'   => $nav( array(), '<!-- wp:navigation-link {"label":"a","url":"#"} /-->' ),
+		);
+		$this->assertNotWPError( $this->run_tool( 'update-block-widget', $input ) );
+
+		foreach ( array( 'vkac/legacy', 'vkac/plain', 'vkac/loop' ) as $name ) {
+			unregister_block_pattern( $name );
 		}
 	}
 }
