@@ -1603,6 +1603,8 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 		$cases = array(
 			'KSES の登録前に付与'        => array( true, 'before_kses', 'raw' ),
 			'KSES の登録前に取り消し'      => array( false, 'before_kses', 'sanitized' ),
+			'本体の登録と記録の間に付与'       => array( true, 'before_record', 'changed' ),
+			'本体の登録後に別の処理が登録'      => array( true, 'after_kses', 'sanitized' ),
 			'登録後、道具の実行前に付与'       => array( true, 'before_run', 'changed' ),
 			'登録後、道具の実行前に取り消し'     => array( false, 'before_run', 'sanitized' ),
 			'実行中、キャッシュを捨てた後に付与'   => array( true, 'during_run', 'changed' ),
@@ -1616,7 +1618,24 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 			if ( 'before_kses' === $timing ) {
 				$change( get_userdata( $user_id ), $grant );
 			}
+			$record = array( PatternAbilities::class, 'record_kses_registration' );
+			$insert = static function () use ( $change, $grant ) {
+				$change( wp_get_current_user(), $grant );
+			};
+			if ( 'before_record' === $timing ) {
+				// 本体の kses_init と記録の間になるように、同じ優先順位で記録より前に登録する.
+				remove_action( 'set_current_user', $record );
+				add_action( 'set_current_user', $insert );
+				add_action( 'set_current_user', $record );
+			}
+			if ( 'after_kses' === $timing ) {
+				// もともと権限があり、ほかのプラグインが KSES を登録する構成.
+				$change( get_userdata( $user_id ), $grant );
+				add_action( 'set_current_user', 'kses_init_filters', 11 );
+			}
 			wp_set_current_user( $user_id );
+			remove_action( 'set_current_user', $insert );
+			remove_action( 'set_current_user', 'kses_init_filters', 11 );
 			$post_id = $this->create_pattern( array( 'post_author' => $user_id ) );
 			$before  = get_post( $post_id )->post_content;
 
@@ -1645,14 +1664,14 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * KSES の登録と同じ時点の権限を、最後の 1 件として記録する.
+	 * 本体が KSES を登録したかを、最後の 1 件として記録する.
 	 *
 	 * @return void
 	 */
-	public function test_record_kses_permission() {
-		$recorded = new ReflectionProperty( PatternAbilities::class, 'could_post_any_html_at_kses_init' );
+	public function test_record_kses_registration() {
+		$recorded = new ReflectionProperty( PatternAbilities::class, 'core_registered_kses' );
 		$recorded->setAccessible( true );
-		$callback = array( PatternAbilities::class, 'record_kses_permission' );
+		$callback = array( PatternAbilities::class, 'record_kses_registration' );
 		// 本体の kses_init と同じ優先順位で、後に登録する.
 		foreach ( array( 'init', 'set_current_user' ) as $hook ) {
 			$this->assertSame( 10, has_action( $hook, 'kses_init' ), $hook );
@@ -1666,34 +1685,28 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 		}
 		// 説明 => 切り替え先のユーザー・期待する記録.
 		$cases = array(
-			'権限あり'        => array( $admin, true ),
-			'権限なしへ切り替え'   => array( $author, false ),
-			'権限ありへ戻す'     => array( $admin, true ),
-			'ログインしていない状態' => array( 0, false ),
+			'権限あり'        => array( $admin, false ),
+			'権限なしへ切り替え'   => array( $author, true ),
+			'権限ありへ戻す'     => array( $admin, false ),
+			'ログインしていない状態' => array( 0, true ),
 		);
 		foreach ( $cases as $name => list( $user_id, $expected ) ) {
 			wp_set_current_user( $user_id );
 			$this->assertSame( $expected, $recorded->getValue(), $name );
 		}
 
-		// 記録が無い場合は、キャッシュを捨てる前の権限を使う.
-		wp_set_current_user( $author );
-		$post_id  = $this->create_pattern( array( 'post_author' => $author ) );
+		// 記録が無い場合は初期値のままで、今の登録の有無だけで判断する.
+		wp_set_current_user( $admin );
+		$post_id  = $this->create_pattern( array( 'post_author' => $admin ) );
 		$previous = $recorded->getValue();
-		$recorded->setValue( null, null );
+		$defaults = ( new ReflectionClass( PatternAbilities::class ) )->getDefaultProperties();
+		$recorded->setValue( null, $defaults['core_registered_kses'] );
+		kses_init_filters();
 		try {
-			$result = $this->update_with_change(
-				$post_id,
-				static function () use ( $author ) {
-					if ( is_multisite() ) {
-						grant_super_admin( $author );
-					} else {
-						get_userdata( $author )->add_cap( 'unfiltered_html' );
-					}
-				}
-			);
+			$result = $this->update_with_change( $post_id, '__return_null' );
 		} finally {
 			$recorded->setValue( null, $previous );
+			kses_init();
 		}
 		$this->assertSame( 'vk_ai_connector_core_pattern_changed', $this->error_code( $result ) );
 	}
