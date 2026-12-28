@@ -1472,51 +1472,74 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * 保存の直前に unfiltered_html が無ければ、KSES の登録状態によらず無害化して保存する.
+	 * 保存の直前の unfiltered_html と、KSES の登録の組み合わせ.
+	 *
+	 * 権限が無ければ無害化して保存する。途中で付与され、標準の KSES が登録されたままなら保存しない.
 	 *
 	 * @return void
 	 */
-	public function test_update_pattern_sanitizes_without_unfiltered_html() {
+	public function test_update_pattern_unfiltered_html_states() {
 		global $wpdb;
 		$key     = $wpdb->get_blog_prefix() . 'user_roles';
 		$content = '<!-- wp:paragraph {"className":"a<b","metadata":{"name":"x -- y"}} --><p class="a" style="color:red;position:fixed">a < b & c &amp; <a href="javascript:x()">d</a></p><!-- /wp:paragraph -->'
 			. '<!-- wp:html --><script>alert(1)</script><iframe src="https://example.com/"></iframe><!-- /wp:html -->';
-		// 説明 => 接続するロール・KSES の登録・途中でロールの unfiltered_html を外すか.
+		// 説明 => 接続するロール・KSES の登録・途中の権限の変更（付与は true、取り消しは false）・期待する結果.
 		$cases = array(
-			'標準の KSES が登録済み' => array( 'author', true, false ),
-			'KSES が未登録'      => array( 'author', false, false ),
+			'権限なしのまま、KSES あり' => array( 'author', true, null, 'sanitized' ),
+			'権限なしのまま、KSES なし' => array( 'author', false, null, 'sanitized' ),
 		);
 		// マルチサイトの unfiltered_html は、ロールではなく特権管理者かどうかで決まる.
 		if ( ! is_multisite() ) {
-			$cases['途中で権限が無くなった'] = array( 'editor', false, true );
+			$cases += array(
+				'権限ありのまま、KSES あり' => array( 'editor', true, null, 'sanitized' ),
+				'権限ありのまま、KSES なし' => array( 'editor', false, null, 'raw' ),
+				'途中で付与、KSES あり'   => array( 'author', true, true, 'changed' ),
+				'途中で付与、KSES なし'   => array( 'author', false, true, 'raw' ),
+				'途中で取り消し、KSES あり' => array( 'editor', true, false, 'sanitized' ),
+				'途中で取り消し、KSES なし' => array( 'editor', false, false, 'sanitized' ),
+			);
 		}
-		foreach ( $cases as $name => list( $role, $registered, $remove ) ) {
+		foreach ( $cases as $name => list( $role, $registered, $grant, $expected ) ) {
 			wp_set_current_user( 0 );
 			$user_id  = $this->login_as( $role );
 			$post_id  = $this->create_pattern( array( 'post_author' => $user_id ) );
+			$before   = get_post( $post_id )->post_content;
 			$original = get_option( $key );
-			if ( ! $registered ) {
+			if ( $registered ) {
+				kses_init_filters();
+			} else {
 				kses_remove_filters();
 			}
-			$this->assertSame( $registered, (bool) has_filter( 'content_save_pre', 'wp_filter_post_kses' ), $name );
 
 			$result = $this->update_with_change(
 				$post_id,
-				function () use ( $key, $original, $remove ) {
-					if ( $remove ) {
-						unset( $original['editor']['capabilities']['unfiltered_html'] );
-						$this->write_option( $key, $original );
+				function () use ( $key, $original, $role, $grant ) {
+					if ( null === $grant ) {
+						return;
 					}
+					$roles = $original;
+					if ( $grant ) {
+						$roles[ $role ]['capabilities']['unfiltered_html'] = true;
+					} else {
+						unset( $roles[ $role ]['capabilities']['unfiltered_html'] );
+					}
+					$this->write_option( $key, $roles );
 				},
 				$content
 			);
 			$this->write_option( $key, $original );
 			wp_cache_delete( 'alloptions', 'options' );
+			clean_post_cache( $post_id );
+			$saved = get_post( $post_id )->post_content;
 			kses_init();
 
+			if ( 'changed' === $expected ) {
+				$this->assertSame( 'vk_ai_connector_core_pattern_changed', $this->error_code( $result ), $name );
+				$this->assertSame( $before, $saved, $name );
+				continue;
+			}
 			$this->assertNotWPError( $result, $name );
-			$this->assertSame( wp_kses_post( $content ), get_post( $post_id )->post_content, $name );
-			$this->assertStringNotContainsString( '<script', get_post( $post_id )->post_content, $name );
+			$this->assertSame( 'raw' === $expected ? $content : wp_kses_post( $content ), $saved, $name );
 		}
 	}
 
@@ -1718,42 +1741,63 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 				),
 			),
 		);
-		foreach ( array( 'templates', 'parts' ) as $f ) {
+		foreach ( array( 'templates', 'parts', 'block-templates', 'block-template-parts' ) as $f ) {
 			$states += array(
-				"$f が空"            => array( false, array( $f => null ) ),
-				"$f に参照のないファイル"    => array( false, array( "$f/a.html" => '' ) ),
-				"$f に参照"           => array( true, array( "$f/a.html" => $ref ) ),
-				"$f の下の階層に参照"      => array( true, array( "$f/sub/a.html" => $ref ) ),
-				"$f の権限なし"         => array(
+				"$f に参照があり、ルートの権限なし"    => array(
+					true,
+					array(
+						"$f/a.html" => $ref,
+						''          => 0000,
+					),
+				),
+				"$f に参照があり、ルートが一覧を読めない" => array(
+					true,
+					array(
+						"$f/a.html" => $ref,
+						''          => 0111,
+					),
+				),
+				"$f に参照があり、ルートをたどれない"   => array(
+					true,
+					array(
+						"$f/a.html" => $ref,
+						''          => 0444,
+					),
+				),
+				"$f が空"                 => array( false, array( $f => null ) ),
+				"$f に参照のないファイル"         => array( false, array( "$f/a.html" => '' ) ),
+				"$f に参照"                => array( true, array( "$f/a.html" => $ref ) ),
+				"$f の下の階層に参照"           => array( true, array( "$f/sub/a.html" => $ref ) ),
+				"$f の権限なし"              => array(
 					true,
 					array(
 						$f         => null,
 						"$f" . '/' => 0000,
 					),
 				),
-				"$f が一覧を読めない"      => array(
+				"$f が一覧を読めない"           => array(
 					true,
 					array(
 						"$f/a.html" => '',
 						$f . '/'    => 0111,
 					),
 				),
-				"$f をたどれない"        => array(
+				"$f をたどれない"             => array(
 					true,
 					array(
 						"$f/a.html" => '',
 						$f . '/'    => 0444,
 					),
 				),
-				"$f の下の階層だけでたどれない" => array(
+				"$f の下の階層だけでたどれない"      => array(
 					true,
 					array(
 						"$f/sub/a.html" => $ref,
 						$f . '/'        => 0444,
 					),
 				),
-				"$f がリンク切れ"        => array( true, array( $f => array( 'missing' ) ) ),
-				"$f のリンク先をたどれない"   => array(
+				"$f がリンク切れ"             => array( true, array( $f => array( 'missing' ) ) ),
+				"$f のリンク先をたどれない"        => array(
 					true,
 					array(
 						'../locked/to/a.html' => '',
@@ -1761,23 +1805,23 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 						$f                    => array( 'locked/to' ),
 					),
 				),
-				"$f がファイル"         => array( true, array( $f => '' ) ),
-				"$f のファイルを読めない"    => array(
+				"$f がファイル"              => array( true, array( $f => '' ) ),
+				"$f のファイルを読めない"         => array(
 					true,
 					array(
 						"$f/a.html"  => '',
 						"$f/a.html/" => 0000,
 					),
 				),
-				"$f のファイルがリンク切れ"   => array( true, array( "$f/a.html" => array( 'missing' ) ) ),
-				"$f の下の階層の権限なし"    => array(
+				"$f のファイルがリンク切れ"        => array( true, array( "$f/a.html" => array( 'missing' ) ) ),
+				"$f の下の階層の権限なし"         => array(
 					true,
 					array(
 						"$f/sub/a.html" => '',
 						"$f/sub" . '/'  => 0000,
 					),
 				),
-				"$f の下の階層をたどれない"   => array(
+				"$f の下の階層をたどれない"        => array(
 					true,
 					array(
 						"$f/sub/a.html" => '',
@@ -1842,6 +1886,106 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 			}
 			remove_filter( 'pre_get_block_templates', '__return_empty_array' );
 			$this->remove_path( $base );
+		}
+		$this->assertSame( array(), $failures );
+	}
+
+	/**
+	 * 本体が選ぶテンプレートのフォルダーが、実際のフォルダーと合わない場合も、参照を調べる.
+	 *
+	 * 本体の選択は、テーマのディレクトリの状態と、テーマの情報のキャッシュで決まる.
+	 *
+	 * @return void
+	 */
+	public function test_references_theme_folders_differ_from_core() {
+		if ( function_exists( 'posix_geteuid' ) && 0 === posix_geteuid() ) {
+			$this->markTestSkipped( 'root では権限による読み取りの失敗を作れない.' );
+		}
+		$id    = $this->create_pattern( array( 'sync' => 'unsynced' ) );
+		$ref   = '<!-- wp:block {"ref":' . $id . '} /-->';
+		$style = array(
+			'style.css' => '/* Theme Name: vkac */',
+			'index.php' => '',
+		);
+
+		// 説明 => 参照ありとするか・テーマの情報を読む前の中身・読んだ後の変更.
+		$cases = array(
+			'旧形式に参照'                    => array( true, array( 'block-templates/a.html' => $ref ), array() ),
+			'旧形式に参照のないファイル'             => array( false, array( 'block-templates/a.html' => '' ), array() ),
+			'旧形式に参照があり、ルートをたどれない'       => array(
+				true,
+				array(
+					'block-templates/a.html' => $ref,
+					''                       => 0444,
+				),
+				array(),
+			),
+			'旧形式のパーツに参照があり、ルートをたどれない'   => array(
+				true,
+				array(
+					'block-template-parts/a.html' => $ref,
+					''                            => 0444,
+				),
+				array(),
+			),
+			'旧形式に参照があり、style.css を読めない' => array(
+				true,
+				array(
+					'block-templates/a.html' => $ref,
+					'style.css/'             => 0000,
+				),
+				array(),
+			),
+			'現行形式の情報が残り、旧形式に参照'         => array( true, array(), array( 'block-templates/a.html' => $ref ) ),
+			'旧形式の情報が残り、現行形式に参照'         => array( true, array( 'block-templates' => null ), array( 'templates/a.html' => $ref ) ),
+		);
+
+		// 権限を変えられるように、一時フォルダーを 2 つ目のテーマ置き場にする.
+		global $wp_theme_directories;
+		$previous = $wp_theme_directories;
+		$root     = untrailingslashit( get_temp_dir() ) . '/vkac-themes-' . wp_generate_password( 8, false );
+		wp_mkdir_p( $root );
+		$wp_theme_directories[] = $root;
+
+		$slug    = '';
+		$filters = array();
+		foreach ( array( 'stylesheet', 'template' ) as $option ) {
+			$filters[ 'pre_option_' . $option ]           = static function () use ( &$slug ) {
+				return $slug;
+			};
+			$filters[ 'pre_option_' . $option . '_root' ] = static function () use ( $root ) {
+				return $root;
+			};
+		}
+		foreach ( $filters as $hook => $filter ) {
+			add_filter( $hook, $filter );
+		}
+		add_filter( 'pre_get_block_templates', '__return_empty_array' );
+		$failures = array();
+		try {
+			foreach ( $cases as $case => list( $expected, $before, $after ) ) {
+				// テーマの情報のキャッシュが残らないように、行ごとに別のテーマにする.
+				$slug = 'vkac-real-' . wp_generate_password( 8, false );
+				$dir  = $root . '/' . $slug;
+				try {
+					$this->build_theme( $dir, array_merge( $style, $before ) );
+					$this->assertSame( $dir, get_stylesheet_directory(), $case );
+					wp_get_theme( $slug )->get_block_template_folders();
+					$this->build_theme( $dir, $after );
+					if ( PatternReferences::exists( $id ) !== $expected ) {
+						$failures[] = $case;
+					}
+				} finally {
+					$this->remove_path( $dir );
+				}
+			}
+		} finally {
+			foreach ( $filters as $hook => $filter ) {
+				remove_filter( $hook, $filter );
+			}
+			remove_filter( 'pre_get_block_templates', '__return_empty_array' );
+			$wp_theme_directories = $previous; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- テストで足した置き場を戻す.
+			$this->remove_path( $root );
 		}
 		$this->assertSame( array(), $failures );
 	}

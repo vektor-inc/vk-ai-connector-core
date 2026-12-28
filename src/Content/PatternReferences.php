@@ -19,6 +19,11 @@ class PatternReferences {
 	private const BATCH = 100;
 
 	/**
+	 * テーマのテンプレートとテンプレートパーツを置くフォルダーの名前（現行の形式と旧形式）.
+	 */
+	private const TEMPLATE_FOLDERS = array( 'templates', 'parts', 'block-templates', 'block-template-parts' );
+
+	/**
 	 * パターンを直接参照している wp:block ブロックがあるかを返す.
 	 *
 	 * ブロックウィジェット、リビジョン以外の投稿本文、テーマのテンプレートとテンプレートパーツを調べる。
@@ -137,21 +142,21 @@ class PatternReferences {
 	/**
 	 * 有効なテーマ（親テーマを含む）のテンプレートのファイルに参照があるかを返す.
 	 *
+	 * 本体が選ぶフォルダーは、テーマのディレクトリの状態やキャッシュにより、実際のフォルダーと合わない場合がある。
+	 * そのため本体の選択は使わず、TEMPLATE_FOLDERS のすべてを調べる.
+	 *
 	 * @param int $pattern_id パターンの ID.
 	 * @return bool 参照がある、またはフォルダーかファイルを読めないなら true.
 	 */
 	private static function in_theme_files( $pattern_id ) {
 		// 本体は親子のテーマ名が同じ場合に、読み方によってどちらのディレクトリも使うため、両方を調べる.
-		$themes = array(
-			array( get_stylesheet(), get_stylesheet_directory() ),
-			array( get_template(), get_template_directory() ),
-		);
-		foreach ( array_unique( $themes, SORT_REGULAR ) as list( $theme, $theme_dir ) ) {
+		$theme_dirs = array( get_stylesheet_directory(), get_template_directory() );
+		foreach ( array_unique( $theme_dirs ) as $theme_dir ) {
 			$entries = is_dir( $theme_dir ) && is_readable( $theme_dir ) ? scandir( $theme_dir ) : false;
 			if ( false === $entries ) {
 				return true;
 			}
-			foreach ( get_block_theme_folders( $theme ) as $folder ) {
+			foreach ( self::TEMPLATE_FOLDERS as $folder ) {
 				$dir = $theme_dir . '/' . $folder;
 				// たどれない場合も file_exists() は false になるため、一覧にも無いときだけ「無い」とする.
 				if ( ! in_array( $folder, $entries, true ) && ! file_exists( $dir ) ) {

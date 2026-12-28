@@ -425,6 +425,9 @@ class PatternAbilities {
 		}
 		$synced = self::is_synced( $post->ID );
 
+		// 保存時の KSES の登録は、この時点のユーザーの権限で決まっている.
+		$could_post_any_html = current_user_can( 'unfiltered_html' );
+
 		// 参照を含めた AI の許可を、履歴を作る前に確かめる.
 		$allowed = AiPermissions::check_items( get_current_user_id(), AiPermissions::items_for_ability( self::UPDATE_ABILITY, $input ) );
 		if ( true !== $allowed ) {
@@ -448,7 +451,7 @@ class PatternAbilities {
 				return $preserved;
 			}
 			$user    = null;
-			$current = self::recheck_before_save( $post, $synced, $input, $user );
+			$current = self::recheck_before_save( $post, $synced, $could_post_any_html, $input, $user );
 			if ( is_wp_error( $current ) ) {
 				return $current;
 			}
@@ -611,36 +614,52 @@ class PatternAbilities {
 	/**
 	 * 保存の直前に、パターンを読み直して編集の可否と AI の許可を確かめ直す.
 	 *
-	 * @param \WP_Post             $before 最初に読んだパターン.
-	 * @param bool                 $synced 最初に読んだ同期の有無.
-	 * @param array<string, mixed> $input  道具の入力.
-	 * @param \WP_User|null        $user   読み直した接続ユーザーを受け取る.
-	 * @return \WP_Post|\WP_Error 読み直したパターン。状態・同期の設定・本文が変わっていた場合や、許可が無い場合はエラー.
+	 * @param \WP_Post             $before              最初に読んだパターン.
+	 * @param bool                 $synced              最初に読んだ同期の有無.
+	 * @param bool                 $could_post_any_html 最初の時点で unfiltered_html があったか.
+	 * @param array<string, mixed> $input               道具の入力.
+	 * @param \WP_User|null        $user                読み直した接続ユーザーを受け取る.
+	 * @return \WP_Post|\WP_Error 読み直したパターン。状態・同期の設定・本文が変わっていた場合、
+	 *                            unfiltered_html が付与されたが標準の KSES が登録されたままの場合、許可が無い場合はエラー.
 	 */
-	private static function recheck_before_save( $before, $synced, $input, &$user ) {
+	private static function recheck_before_save( $before, $synced, $could_post_any_html, $input, &$user ) {
 		$user_id = get_current_user_id();
 		self::forget_cached_values( $before->ID, $user_id );
 
 		$post = get_post( $before->ID );
 		if ( ! $post || $post->post_status !== $before->post_status || self::is_synced( $post->ID ) !== $synced || $post->post_content !== $before->post_content ) {
-			return AbilityCategory::vk_ai_connector_core_error(
-				'pattern_changed',
-				sprintf(
-					/* translators: %d: pattern ID. */
-					__( 'The pattern %d was changed while it was being rewritten, so it was not rewritten. Call get-pattern to read it again, then retry.', 'vk-ai-connector-core' ),
-					$before->ID
-				),
-				409
-			);
+			return self::get_changed_error( $before->ID );
 		}
 		// 現在のユーザーのオブジェクトはリクエスト開始時の権限を持つため、作り直して判定する.
-		$user     = self::get_reloaded_user( $user_id );
+		$user = self::get_reloaded_user( $user_id );
+		// 付与された権限があっても、登録済みの KSES が本文を削るため保存しない.
+		if ( ! $could_post_any_html && $user->has_cap( 'unfiltered_html' ) && false !== has_filter( 'content_save_pre', 'wp_filter_post_kses' ) ) {
+			return self::get_changed_error( $post->ID );
+		}
 		$editable = self::get_editable_pattern( $post->ID, $user );
 		if ( is_wp_error( $editable ) ) {
 			return $editable;
 		}
 		$allowed = AiPermissions::check_items( $user_id, AiPermissions::items_for_ability( self::UPDATE_ABILITY, $input ) );
 		return true === $allowed ? $editable : $allowed;
+	}
+
+	/**
+	 * 書き換えの途中で状況が変わったため、保存しなかったことを伝えるエラーを返す.
+	 *
+	 * @param int $post_id パターンの ID.
+	 * @return \WP_Error エラー.
+	 */
+	private static function get_changed_error( $post_id ) {
+		return AbilityCategory::vk_ai_connector_core_error(
+			'pattern_changed',
+			sprintf(
+				/* translators: %d: pattern ID. */
+				__( 'The pattern %d was changed while it was being rewritten, so it was not rewritten. Call get-pattern to read it again, then retry.', 'vk-ai-connector-core' ),
+				$post_id
+			),
+			409
+		);
 	}
 
 	/**
