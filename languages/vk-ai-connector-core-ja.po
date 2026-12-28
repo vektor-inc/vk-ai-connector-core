@@ -1210,6 +1210,20 @@ msgstr "次のウィジェットは追加済みです: %s。"
 msgid "Do not add them again, and send only the blocks from number %d if you retry."
 msgstr "これらは追加し直さず、やり直す場合は%d個目以降のブロックだけを送ってください。"
 
+#, php-format
+msgid "The content of these widgets was saved, but they are not placed in the widget area: %s."
+msgstr "次のウィジェットは本文が保存されましたが、ウィジェットエリアに配置されていません: %s。"
+
+msgid "Before adding them again, check Appearance > Widgets in the WordPress admin screen."
+msgstr "追加し直す前に、管理画面の「外観 > ウィジェット」を確認してください。"
+
+#, php-format
+msgid "If you continue, send only the blocks from number %d."
+msgstr "続ける場合は、%d個目以降のブロックだけを送ってください。"
+
+msgid "There are no other blocks left to send."
+msgstr "残りのブロックはありません。"
+
 msgid "No widgets were added."
 msgstr "ウィジェットは追加されていません。"
 

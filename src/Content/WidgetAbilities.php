@@ -292,12 +292,19 @@ class WidgetAbilities {
 		foreach ( $blocks as $index => $block ) {
 			$widget = self::create_block_widget( $area_id, $block );
 			if ( is_wp_error( $widget ) ) {
-				return self::partial_add_error( $widget, array_column( $added, 'id' ), $index + 1, count( $blocks ) );
+				return self::partial_add_error( $area_id, array_column( $added, 'id' ), $index + 1, count( $blocks ), $widget );
 			}
 			$added[] = array(
 				'id'      => $widget['id'],
 				'content' => $widget['content'],
 			);
+			// 本体は表示用に絞った配置を土台に保存するため、先に追加した分が配置から外れていないか確かめる.
+			$ids = array_column( $added, 'id' );
+			foreach ( $ids as $id ) {
+				if ( self::stored_area( $id ) !== $area_id ) {
+					return self::partial_add_error( $area_id, $ids, $index + 1, count( $blocks ) );
+				}
+			}
 		}
 		return array(
 			'area_id' => $area_id,
@@ -493,12 +500,12 @@ class WidgetAbilities {
 			if ( self::LEGACY_BLOCK === $block['blockName'] || self::tree_has_legacy_block( $block['innerBlocks'], $seen ) ) {
 				return true;
 			}
-			foreach ( self::referenced_contents( $block ) as $key => $content ) {
+			foreach ( self::referenced_blocks( $block ) as $key => $referenced ) {
 				if ( isset( $seen[ $key ] ) ) {
 					continue;
 				}
 				$seen[ $key ] = true;
-				if ( self::tree_has_legacy_block( parse_blocks( $content ), $seen ) ) {
+				if ( self::tree_has_legacy_block( $referenced, $seen ) ) {
 					return true;
 				}
 			}
@@ -507,38 +514,59 @@ class WidgetAbilities {
 	}
 
 	/**
-	 * ブロックの表示時に本体が展開する参照先の本文を返す。
+	 * ブロックの表示時に本体が展開する参照先のブロックを返す。
 	 *
-	 * 参照先を解決する条件は、本体の各ブロックの描画処理にそろえる。
+	 * 参照先を解決する属性と条件は、本体の各ブロックの描画処理にそろえる。
 	 *
 	 * @param array $block 解析済みのブロック.
-	 * @return array<string, string> 参照先を区別するキーと本文。描画されない参照先は含めない。
+	 * @return array<string, array> 参照先を区別するキーと解析済みのブロック。描画されない参照先は含めない。
 	 */
-	private static function referenced_contents( $block ) {
-		$attrs = (array) $block['attrs'];
-		switch ( $block['blockName'] ) {
-			case 'core/block':
-				return self::synced_pattern_contents( $attrs );
-			case 'core/pattern':
-				$slug     = $attrs['slug'] ?? null;
-				$registry = \WP_Block_Patterns_Registry::get_instance();
-				if ( empty( $slug ) || ! is_string( $slug ) || ! $registry->is_registered( $slug ) ) {
-					return array();
-				}
-				return array( 'pattern:' . $slug => (string) ( $registry->get_registered( $slug )['content'] ?? '' ) );
-			case 'core/template-part':
-				$theme = $attrs['theme'] ?? get_stylesheet();
-				if ( ! isset( $attrs['slug'] ) || ! is_scalar( $attrs['slug'] ) || get_stylesheet() !== $theme ) {
-					return array();
-				}
-				// テーマのファイルは、本体と同じくパスとして安全なスラッグだけを読む.
-				$slug = (string) $attrs['slug'];
-				$safe = validate_file( $slug );
-				return self::template_part_contents( $slug, 0 === $safe );
-			case 'core/navigation':
-				return self::navigation_contents( $block );
+	private static function referenced_blocks( $block ) {
+		$name = $block['blockName'];
+		if ( ! in_array( $name, array( 'core/block', 'core/pattern', 'core/template-part', 'core/navigation' ), true ) ) {
+			return array();
 		}
-		return array();
+		// 型が未登録のブロックは描画の関数が無いため、参照先は展開されない.
+		$type = \WP_Block_Type_Registry::get_instance()->get_registered( $name );
+		if ( ! $type ) {
+			return array();
+		}
+		// 型の合わない属性は本体が取り除いて既定の参照先を使うため、描画と同じ属性で調べる.
+		$attrs = $type->prepare_attributes_for_render( (array) $block['attrs'] );
+
+		if ( 'core/navigation' === $name ) {
+			return self::navigation_blocks( $attrs, $type, empty( $block['innerBlocks'] ) );
+		}
+		if ( 'core/block' === $name ) {
+			$contents = self::synced_pattern_contents( $attrs );
+		} elseif ( 'core/pattern' === $name ) {
+			$contents = self::pattern_contents( $attrs );
+		} else {
+			$contents = array();
+			$theme    = $attrs['theme'] ?? get_stylesheet();
+			if ( isset( $attrs['slug'] ) && is_scalar( $attrs['slug'] ) && get_stylesheet() === $theme ) {
+				// テーマのファイルは、本体と同じくパスとして安全なスラッグだけを読む.
+				$slug     = (string) $attrs['slug'];
+				$safe     = validate_file( $slug );
+				$contents = self::template_part_contents( $slug, 0 === $safe );
+			}
+		}
+		return array_map( 'parse_blocks', $contents );
+	}
+
+	/**
+	 * 登録パターンの本文を返す。
+	 *
+	 * @param array $attrs ブロックの属性.
+	 * @return array<string, string> 本文。登録されていなければ空。
+	 */
+	private static function pattern_contents( $attrs ) {
+		$slug     = $attrs['slug'] ?? null;
+		$registry = \WP_Block_Patterns_Registry::get_instance();
+		if ( empty( $slug ) || ! is_string( $slug ) || ! $registry->is_registered( $slug ) ) {
+			return array();
+		}
+		return array( 'pattern:' . $slug => (string) ( $registry->get_registered( $slug )['content'] ?? '' ) );
 	}
 
 	/**
@@ -595,54 +623,80 @@ class WidgetAbilities {
 	}
 
 	/**
-	 * ナビゲーションブロックが展開する参照先の本文を返す。
+	 * ナビゲーションブロックが展開する参照先のブロックを返す。
 	 *
-	 * @param array $block 解析済みのブロック.
-	 * @return array<string, string> メニューとオーバーレイの本文。
+	 * @param array          $attrs    本体が描画に使う属性.
+	 * @param \WP_Block_Type $type     登録済みのナビゲーションブロックの型.
+	 * @param bool           $is_empty 中身のブロックが無いか.
+	 * @return array<string, array> メニューとオーバーレイの解析済みのブロック。
 	 */
-	private static function navigation_contents( $block ) {
-		$attrs = (array) $block['attrs'];
+	private static function navigation_blocks( $attrs, $type, $is_empty ) {
 		if ( array_key_exists( 'navigationMenuId', $attrs ) ) {
 			$attrs['ref'] = $attrs['navigationMenuId'];
 		}
 
-		$contents   = array();
+		$blocks     = array();
 		$menu       = null;
-		$use_latest = empty( $block['innerBlocks'] );
+		$use_latest = $is_empty;
 		if ( array_key_exists( 'ref', $attrs ) ) {
-			$menu = is_scalar( $attrs['ref'] ) ? get_post( $attrs['ref'] ) : null;
+			$menu = get_post( $attrs['ref'] );
 			// 参照先が無い場合は何も表示せず、公開中でない場合は代わりのメニューを表示する.
 			$use_latest = $menu && 'publish' !== $menu->post_status;
 			$menu       = $menu && 'publish' === $menu->post_status ? $menu : null;
 		}
 		if ( $use_latest ) {
-			$latest = get_posts(
+			// 本体と同じ条件で探す。本体の取得処理は、メニューが無いと自動で作るため呼ばない.
+			$query = new \WP_Query(
 				array(
-					'post_type'        => 'wp_navigation',
-					'post_status'      => 'publish',
-					'orderby'          => 'date',
-					'order'            => 'DESC',
-					'posts_per_page'   => 1,
-					'suppress_filters' => false,
+					'post_type'              => 'wp_navigation',
+					'no_found_rows'          => true,
+					'update_post_meta_cache' => false,
+					'update_post_term_cache' => false,
+					'order'                  => 'DESC',
+					'orderby'                => 'date',
+					'post_status'            => 'publish',
+					'posts_per_page'         => 1,
 				)
 			);
-			$menu   = $latest[0] ?? null;
+			$menu  = $query->posts[0] ?? null;
 		}
 		if ( $menu ) {
-			$contents[ 'post:' . $menu->ID ] = $menu->post_content;
+			$blocks[ 'post:' . $menu->ID ] = parse_blocks( $menu->post_content );
 		}
 
+		// 本体は、型がオーバーレイに対応し、メニューを折りたたむ設定のときだけオーバーレイを読む.
+		$is_responsive = 'never' !== ( $attrs['overlayMenu'] ?? 'mobile' ) || ! empty( $attrs['isResponsive'] );
+		if ( ! isset( $type->attributes['overlay'] ) || ! $is_responsive || empty( $attrs['overlay'] ) || ! is_string( $attrs['overlay'] ) ) {
+			return $blocks;
+		}
 		// オーバーレイは「テーマ//スラッグ」かスラッグで指定する.
-		if ( ! empty( $attrs['overlay'] ) && is_string( $attrs['overlay'] ) ) {
-			$parts = explode( '//', $attrs['overlay'], 2 );
-			if ( 1 === count( $parts ) ) {
-				array_unshift( $parts, get_stylesheet() );
-			}
-			if ( get_stylesheet() === $parts[0] ) {
-				$contents += self::template_part_contents( $parts[1], true );
+		$parts = explode( '//', $attrs['overlay'], 2 );
+		if ( 1 === count( $parts ) ) {
+			array_unshift( $parts, get_stylesheet() );
+		}
+		if ( get_stylesheet() === $parts[0] ) {
+			foreach ( self::template_part_contents( $parts[1], true ) as $content ) {
+				// 同じパーツを通常の参照で調べる場合とは属性が違うため、キーを分ける.
+				$blocks[ 'overlay:' . $parts[1] ] = self::disable_nested_overlays( parse_blocks( $content ) );
 			}
 		}
-		return $contents;
+		return $blocks;
+	}
+
+	/**
+	 * オーバーレイの中のナビゲーションを、本体の描画と同じく折りたたまない設定にする。
+	 *
+	 * @param array $blocks 解析済みのブロック.
+	 * @return array 属性を上書きしたブロック。
+	 */
+	private static function disable_nested_overlays( $blocks ) {
+		foreach ( $blocks as &$block ) {
+			if ( 'core/navigation' === $block['blockName'] ) {
+				$block['attrs']['overlayMenu'] = 'never';
+			}
+			$block['innerBlocks'] = self::disable_nested_overlays( $block['innerBlocks'] );
+		}
+		return $blocks;
 	}
 
 	/**
@@ -650,7 +704,7 @@ class WidgetAbilities {
 	 *
 	 * @param string $area_id エリア ID.
 	 * @param string $content ブロックマークアップ.
-	 * @return array|\WP_Error 追加した ID（id）と保存後の本文（content）、またはエラー。
+	 * @return array|\WP_Error 追加した ID（id）と保存後の本文（content）、またはエラー。本文だけが保存された場合、エラーデータの saved_id に ID を持つ。
 	 */
 	private static function create_block_widget( $area_id, $content ) {
 		global $wp_registered_widgets;
@@ -666,31 +720,37 @@ class WidgetAbilities {
 			)
 		);
 
-		$id     = $save['id'];
-		$stored = '' === $id ? null : self::stored_content( $id );
-		$error  = $save['error'];
-		if ( ! $error && is_wp_error( $save['response'] ) ) {
-			return $save['response'];
-		}
-		if ( ! $error ) {
-			$id     = $save['response']['id'];
-			$stored = self::stored_content( $id );
-			if ( null === $stored ) {
-				$error = self::not_saved_error( true );
-			} elseif ( wp_find_widgets_sidebar( $id ) !== $area_id ) {
-				$error = AbilityCategory::vk_ai_connector_core_error( 'widget_not_placed', __( 'The new widget was not placed in the widget area.', 'vk-ai-connector-core' ), 500 );
-			}
-		}
-		if ( $error ) {
+		$response = $save['response'];
+		$id       = ! $save['error'] && ! is_wp_error( $response ) ? $response['id'] : $save['id'];
+		$stored   = '' === $id ? null : self::stored_content( $id );
+		if ( null === $stored ) {
 			// この処理の中に残る登録を外す（本体の登録解除の関数は、同じ種類の保存処理まで外す）.
-			if ( null === $stored ) {
-				unset( $wp_registered_widgets[ $id ] );
+			unset( $wp_registered_widgets[ $id ] );
+			if ( $save['error'] ) {
+				return $save['error'];
 			}
-			return $error;
+			return is_wp_error( $response ) ? $response : self::not_saved_error( true );
 		}
-		return array(
-			'id'      => $id,
-			'content' => $stored,
+
+		// 本文と配置の両方が保存されていれば成功とする（表示だけ絞るフィルターは見ない）.
+		if ( self::stored_area( $id ) === $area_id ) {
+			return array(
+				'id'      => $id,
+				'content' => $stored,
+			);
+		}
+
+		// 本文だけが残ったことを、呼び出し元が案内できるようにする.
+		$error = is_wp_error( $response )
+			? $response
+			: AbilityCategory::vk_ai_connector_core_error( 'widget_not_placed', __( 'The new widget was not placed in the widget area.', 'vk-ai-connector-core' ), 500 );
+		return new \WP_Error(
+			$error->get_error_code(),
+			$error->get_error_message(),
+			array(
+				'status'   => 500,
+				'saved_id' => $id,
+			)
 		);
 	}
 
@@ -792,6 +852,21 @@ class WidgetAbilities {
 	private static function placed_ids( $sidebars ) {
 		$areas = array_values( array_filter( (array) $sidebars, 'is_array' ) );
 		return array_merge( array(), ...$areas );
+	}
+
+	/**
+	 * 保存されている配置で、ウィジェットが置かれているエリアを返す。
+	 *
+	 * @param string $widget_id ウィジェット ID.
+	 * @return string エリア ID。どこにも置かれていなければ空。
+	 */
+	private static function stored_area( $widget_id ) {
+		foreach ( (array) get_option( 'sidebars_widgets', array() ) as $area_id => $widget_ids ) {
+			if ( is_array( $widget_ids ) && in_array( $widget_id, $widget_ids, true ) ) {
+				return (string) $area_id;
+			}
+		}
+		return '';
 	}
 
 	/**
@@ -926,33 +1001,66 @@ class WidgetAbilities {
 	/**
 	 * 追加が途中で止まったことを、AI が続きから判断できるエラーにする。
 	 *
-	 * @param \WP_Error $error    本体 REST API のエラー.
-	 * @param string[]  $added_ids 追加できたウィジェット ID.
-	 * @param int       $position 失敗したブロックの位置（1 始まり）.
-	 * @param int       $total    ブロックの総数.
+	 * @param string         $area_id   追加先のエリア ID.
+	 * @param string[]       $added_ids 追加できたウィジェット ID.
+	 * @param int            $position  止まった時点のブロックの位置（1 始まり）.
+	 * @param int            $total     ブロックの総数.
+	 * @param \WP_Error|null $error     そのブロックの追加で起きたエラー。追加はできて止める場合は null.
 	 * @return \WP_Error エラー。
 	 */
-	private static function partial_add_error( $error, $added_ids, $position, $total ) {
+	private static function partial_add_error( $area_id, $added_ids, $position, $total, $error = null ) {
+		// 本文を保存したウィジェットを、配置できているものとできていないものに分ける.
+		$saved_id = $error ? ( $error->get_error_data()['saved_id'] ?? '' ) : '';
+		$ids      = '' === $saved_id ? $added_ids : array_merge( $added_ids, array( $saved_id ) );
+		$unplaced = array();
+		foreach ( $ids as $id ) {
+			$area = self::stored_area( $id );
+			if ( $area !== $area_id ) {
+				$unplaced[ $id ] = $area;
+			}
+		}
+		$placed = array_values( array_diff( $ids, array_keys( $unplaced ) ) );
+		// 本文を保存できたブロックは、続きから送る対象に含めない.
+		$next      = $error && '' === $saved_id ? $position : $position + 1;
+		$separator = __( ', ', 'vk-ai-connector-core' );
+
 		/* translators: 1: position of the failed block, 2: total number of blocks. */
 		$sentences = array( sprintf( __( 'Adding stopped at block %1$d of %2$d.', 'vk-ai-connector-core' ), $position, $total ) );
-		if ( $added_ids ) {
+		if ( $placed ) {
 			/* translators: %s: list of widget IDs. */
-			$sentences[] = sprintf( __( 'These widgets were already added: %s.', 'vk-ai-connector-core' ), implode( __( ', ', 'vk-ai-connector-core' ), $added_ids ) );
+			$sentences[] = sprintf( __( 'These widgets were already added: %s.', 'vk-ai-connector-core' ), implode( $separator, $placed ) );
+		}
+		if ( $unplaced ) {
+			/* translators: %s: list of widget IDs. */
+			$sentences[] = sprintf( __( 'The content of these widgets was saved, but they are not placed in the widget area: %s.', 'vk-ai-connector-core' ), implode( $separator, array_keys( $unplaced ) ) );
+			$sentences[] = __( 'Before adding them again, check Appearance > Widgets in the WordPress admin screen.', 'vk-ai-connector-core' );
+			if ( $next <= $total ) {
+				/* translators: %d: position of the first block that was not sent to WordPress. */
+				$sentences[] = sprintf( __( 'If you continue, send only the blocks from number %d.', 'vk-ai-connector-core' ), $next );
+			} else {
+				$sentences[] = __( 'There are no other blocks left to send.', 'vk-ai-connector-core' );
+			}
+		} elseif ( $placed ) {
 			/* translators: %d: position of the failed block. */
-			$sentences[] = sprintf( __( 'Do not add them again, and send only the blocks from number %d if you retry.', 'vk-ai-connector-core' ), $position );
+			$sentences[] = sprintf( __( 'Do not add them again, and send only the blocks from number %d if you retry.', 'vk-ai-connector-core' ), $next );
 		} else {
 			$sentences[] = __( 'No widgets were added.', 'vk-ai-connector-core' );
 		}
-		/* translators: %s: error message from WordPress. */
-		$sentences[] = sprintf( __( 'Reason: %s', 'vk-ai-connector-core' ), $error->get_error_message() );
+		// 配置できなかったことだけが理由の場合は、上の文と重なるため付けない.
+		if ( $error && 'vk_ai_connector_core_widget_not_placed' !== $error->get_error_code() ) {
+			/* translators: %s: error message from WordPress. */
+			$sentences[] = sprintf( __( 'Reason: %s', 'vk-ai-connector-core' ), $error->get_error_message() );
+		}
 
 		return new \WP_Error(
 			'vk_ai_connector_core_widget_add_incomplete',
 			OauthConsentText::vk_ai_connector_core_join_sentences( $sentences ),
 			array(
 				'status'          => 500,
-				'added_ids'       => $added_ids,
+				'added_ids'       => $placed,
+				'unplaced'        => $unplaced,
 				'failed_position' => $position,
+				'next_position'   => $next,
 				'total'           => $total,
 			)
 		);

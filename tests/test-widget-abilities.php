@@ -1191,7 +1191,83 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 			),
 		);
 
-		// 基準は本体の描画。旧形式のウィジェットのブロックが描画される内容だけを断る.
+		$id = $this->assert_follows_rendering( $cases );
+
+		// 最新のメニューが旧形式を含む場合は、指定なしと下書きの指定を断る.
+		$post( $legacy, 'wp_navigation', array( 'post_date' => '2002-01-01 00:00:00' ) );
+		foreach ( array( $nav( array() ), $nav( array( 'ref' => $draft ) ) ) as $content ) {
+			$input = array(
+				'widget_id' => $id,
+				'content'   => $content,
+			);
+			$this->assertSame( 'vk_ai_connector_core_legacy_widget_block', $this->error_code( $this->run_tool( 'update-block-widget', $input ) ), $content );
+		}
+		// 中身のあるナビゲーションは最新のメニューを使わない.
+		$input = array(
+			'widget_id' => $id,
+			'content'   => $nav( array(), '<!-- wp:navigation-link {"label":"a","url":"#"} /-->' ),
+		);
+		$this->assertNotWPError( $this->run_tool( 'update-block-widget', $input ) );
+
+		foreach ( array( 'vkac/legacy', 'vkac/plain', 'vkac/loop' ) as $name ) {
+			unregister_block_pattern( $name );
+		}
+	}
+
+	/**
+	 * 本文をそのまま持つ公開済みの投稿を作る。
+	 *
+	 * @param string $content ブロックマークアップ.
+	 * @param string $type    投稿タイプ.
+	 * @param array  $args    投稿の項目.
+	 * @return int 投稿 ID.
+	 */
+	private function create_post_with_content( $content, $type = 'wp_block', $args = array() ) {
+		global $wpdb;
+		$id = self::factory()->post->create(
+			$args + array(
+				'post_type'   => $type,
+				'post_status' => 'publish',
+			)
+		);
+		// 本文を投稿の保存処理に変えられないように直接書く.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- テストの投稿本文をそのまま置く.
+		$wpdb->update( $wpdb->posts, array( 'post_content' => $content ), array( 'ID' => $id ) );
+		clean_post_cache( $id );
+		return $id;
+	}
+
+	/**
+	 * 有効なテーマのテンプレートパーツを DB に作る。
+	 *
+	 * @param string $slug    スラッグ.
+	 * @param string $content ブロックマークアップ.
+	 * @return void
+	 */
+	private function create_template_part( $slug, $content ) {
+		$id = $this->create_post_with_content( $content, 'wp_template_part', array( 'post_name' => $slug ) );
+		wp_set_object_terms( $id, get_stylesheet(), 'wp_theme' );
+	}
+
+	/**
+	 * ブロックのマークアップを返す。
+	 *
+	 * @param string $name  ブロック名.
+	 * @param array  $attrs 属性.
+	 * @return string ブロックマークアップ.
+	 */
+	private function block( $name, $attrs = array() ) {
+		return '<!-- wp:' . $name . ' ' . wp_json_encode( (object) $attrs ) . ' /-->';
+	}
+
+	/**
+	 * 本体の描画で旧形式のウィジェットのブロックが描画される内容だけを、追加と書き換えの両方で断ることを確認する。
+	 *
+	 * @param array $cases ラベルをキーにした、内容と断るかどうかの組.
+	 * @return string 書き換えに使ったウィジェット ID.
+	 */
+	private function assert_follows_rendering( $cases ) {
+		// 基準は本体の描画.
 		$rendered = 0;
 		$spy      = static function ( $html ) use ( &$rendered ) {
 			++$rendered;
@@ -1219,25 +1295,360 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 				}
 			}
 		}
+		return $id;
+	}
 
-		// 最新のメニューが旧形式を含む場合は、指定なしと下書きの指定を断る.
-		$post( $legacy, 'wp_navigation', array( 'post_date' => '2002-01-01 00:00:00' ) );
-		foreach ( array( $nav( array() ), $nav( array( 'ref' => $draft ) ) ) as $content ) {
+	/**
+	 * 参照先を決める属性は、型の検証と既定値を適用した値で調べる。
+	 *
+	 * @return void
+	 */
+	public function test_referenced_attributes_follow_rendering() {
+		$legacy = '<!-- wp:legacy-widget {"idBase":"text"} /-->';
+		register_block_pattern(
+			'vkac/legacy',
+			array(
+				'title'   => 'Legacy',
+				'content' => $legacy,
+			)
+		);
+		$synced = $this->create_post_with_content( $legacy );
+		$this->create_template_part( '123', $legacy );
+
+		// メニューが無い場合は、検査でメニューを作らない.
+		$this->add( $this->block( 'navigation' ) );
+		$this->assertCount( 0, get_posts( array( 'post_type' => 'wp_navigation' ) ) );
+
+		$plain  = $this->create_post_with_content( $this->paragraph( 'plain' ), 'wp_navigation', array( 'post_date' => '2001-01-01 00:00:00' ) );
+		$latest = $this->create_post_with_content( $legacy, 'wp_navigation', array( 'post_date' => '2002-01-01 00:00:00' ) );
+
+		// 属性の値と、断るかどうか。値が false の組は属性なし.
+		$table = array(
+			'block ref'                   => array(
+				'block',
+				'ref',
+				array(),
+				array(
+					'整数'     => array( $synced, true ),
+					'数字の文字列' => array( (string) $synced, true ),
+					'文字列'    => array( 'abc', false ),
+					'配列'     => array( array( $synced ), false ),
+					'null'   => array( null, false ),
+					'真偽値'    => array( true, false ),
+				),
+				false,
+			),
+			'pattern slug'                => array(
+				'pattern',
+				'slug',
+				array(),
+				array(
+					'文字列'  => array( 'vkac/legacy', true ),
+					'数値'   => array( 5, false ),
+					'配列'   => array( array( 'vkac/legacy' ), false ),
+					'null' => array( null, false ),
+					'真偽値'  => array( true, false ),
+				),
+				false,
+			),
+			'template-part slug'          => array(
+				'template-part',
+				'slug',
+				array(),
+				array(
+					'文字列'    => array( 'vkac-legacy', true ),
+					'数字の文字列' => array( '123', true ),
+					'数値'     => array( 123, false ),
+					'配列'     => array( array( 'vkac-legacy' ), false ),
+					'null'   => array( null, false ),
+					'真偽値'    => array( true, false ),
+				),
+				false,
+			),
+			'template-part theme'         => array(
+				'template-part',
+				'theme',
+				array( 'slug' => 'vkac-legacy' ),
+				array(
+					'有効なテーマ' => array( 'vkac-classic', true ),
+					'別のテーマ'  => array( 'other', false ),
+					'数値'     => array( 5, true ),
+					'配列'     => array( array( 'other' ), true ),
+					'null'   => array( null, true ),
+					'真偽値'    => array( false, true ),
+				),
+				true,
+			),
+			'navigation ref'              => array(
+				'navigation',
+				'ref',
+				array(),
+				array(
+					'整数'       => array( $plain, false ),
+					'旧形式のメニュー' => array( $latest, true ),
+					'数字の文字列'   => array( (string) $plain, false ),
+					'存在しない整数'  => array( 999999, false ),
+					'文字列'      => array( 'abc', true ),
+					'配列'       => array( array( $plain ), true ),
+					'null'     => array( null, true ),
+					'真偽値'      => array( true, true ),
+				),
+				true,
+			),
+			// 型の定義が無い属性は、本体も値をそのまま使う.
+			'navigation navigationMenuId' => array(
+				'navigation',
+				'navigationMenuId',
+				array(),
+				array(
+					'整数'       => array( $plain, false ),
+					'旧形式のメニュー' => array( $latest, true ),
+					'文字列'      => array( 'abc', false ),
+					'配列'       => array( array( $plain ), false ),
+					'null'     => array( null, false ),
+					'真偽値'      => array( true, false ),
+				),
+				true,
+			),
+		);
+
+		$cases = array();
+		foreach ( $table as $group => list( $name, $key, $base, $values, $absent ) ) {
+			foreach ( $values as $label => list( $value, $rejected ) ) {
+				$cases[ $group . ': ' . $label ] = array( $this->block( $name, $base + array( $key => $value ) ), $rejected );
+			}
+			$cases[ $group . ': 属性なし' ] = array( $this->block( $name, $base ), $absent );
+		}
+		$id = $this->assert_follows_rendering( $cases );
+
+		// 型が未登録のブロックは、本体が参照先を展開しないため保存できる.
+		$registry = WP_Block_Type_Registry::get_instance();
+		$contents = array(
+			'core/block'         => $this->block( 'block', array( 'ref' => $synced ) ),
+			'core/pattern'       => $this->block( 'pattern', array( 'slug' => 'vkac/legacy' ) ),
+			'core/template-part' => $this->block( 'template-part', array( 'slug' => 'vkac-legacy' ) ),
+			'core/navigation'    => $this->block( 'navigation' ),
+		);
+		foreach ( $contents as $name => $content ) {
+			$type = $registry->unregister( $name );
+			try {
+				$this->assertStringNotContainsString( 'legacy', do_blocks( $content ), $name );
+				$input = array(
+					'widget_id' => $id,
+					'content'   => $content,
+				);
+				$this->assertNotWPError( $this->run_tool( 'update-block-widget', $input ), $name );
+			} finally {
+				$registry->register( $type );
+			}
+		}
+		unregister_block_pattern( 'vkac/legacy' );
+	}
+
+	/**
+	 * オーバーレイは本体が読む場合だけ調べ、中のナビゲーションには本体と同じ上書きを適用する。
+	 *
+	 * @return void
+	 */
+	public function test_navigation_overlay_follows_rendering() {
+		$legacy = '<!-- wp:legacy-widget {"idBase":"text"} /-->';
+		$menu   = $this->create_post_with_content( $this->paragraph( 'plain' ), 'wp_navigation' );
+		$nav    = function ( $attrs ) use ( $menu ) {
+			return $this->block( 'navigation', $attrs + array( 'ref' => $menu ) );
+		};
+		$inner  = $nav( array( 'overlay' => 'vkac-ov-legacy' ) );
+		$synced = $this->create_post_with_content( $inner );
+		$this->create_template_part( 'vkac-ov-legacy', $legacy );
+		$this->create_template_part( 'vkac-ov-nested', $inner );
+		$this->create_template_part( 'vkac-ov-group', '<!-- wp:group --><div class="wp-block-group">' . $inner . '</div><!-- /wp:group -->' );
+		$this->create_template_part(
+			'vkac-ov-responsive',
+			$nav(
+				array(
+					'overlay'      => 'vkac-ov-legacy',
+					'isResponsive' => true,
+				)
+			)
+		);
+		$this->create_template_part( 'vkac-ov-synced', $this->block( 'block', array( 'ref' => $synced ) ) );
+
+		$overlay = array( 'overlay' => 'vkac-ov-legacy' );
+		$never   = $overlay + array( 'overlayMenu' => 'never' );
+		$part    = $this->block( 'template-part', array( 'slug' => 'vkac-ov-nested' ) );
+		$nested  = $nav( array( 'overlay' => 'vkac-ov-nested' ) );
+		$cases   = array(
+			'overlayMenu なし'              => array( $nav( $overlay ), true ),
+			'overlayMenu mobile'          => array( $nav( $overlay + array( 'overlayMenu' => 'mobile' ) ), true ),
+			'overlayMenu always'          => array( $nav( $overlay + array( 'overlayMenu' => 'always' ) ), true ),
+			'overlayMenu never'           => array( $nav( $never ), false ),
+			'overlayMenu 数値'              => array( $nav( $overlay + array( 'overlayMenu' => 5 ) ), true ),
+			'overlayMenu 配列'              => array( $nav( $overlay + array( 'overlayMenu' => array( 'never' ) ) ), true ),
+			'overlayMenu null'            => array( $nav( $overlay + array( 'overlayMenu' => null ) ), true ),
+			'overlayMenu 真偽値'             => array( $nav( $overlay + array( 'overlayMenu' => false ) ), true ),
+			'never で isResponsive が有効'    => array( $nav( $never + array( 'isResponsive' => true ) ), true ),
+			'never で isResponsive が無効'    => array( $nav( $never + array( 'isResponsive' => false ) ), false ),
+			'テーマ//スラッグ'                   => array( $nav( array( 'overlay' => 'vkac-classic//vkac-ov-legacy' ) ), true ),
+			'別テーマのオーバーレイ'                 => array( $nav( array( 'overlay' => 'other//vkac-ov-legacy' ) ), false ),
+			'overlay 数値'                  => array( $nav( array( 'overlay' => 5 ) ), false ),
+			'overlay 配列'                  => array( $nav( array( 'overlay' => array( 'vkac-ov-legacy' ) ) ), false ),
+			'overlay null'                => array( $nav( array( 'overlay' => null ) ), false ),
+			'overlay 真偽値'                 => array( $nav( array( 'overlay' => true ) ), false ),
+			'overlay なし'                  => array( $nav( array() ), false ),
+			'オーバーレイの中のオーバーレイは読まない'        => array( $nested, false ),
+			'オーバーレイの中のグループ内も読まない'         => array( $nav( array( 'overlay' => 'vkac-ov-group' ) ), false ),
+			'中のナビゲーションの isResponsive は有効' => array( $nav( array( 'overlay' => 'vkac-ov-responsive' ) ), true ),
+			'中の同期パターンには上書きが届かない'          => array( $nav( array( 'overlay' => 'vkac-ov-synced' ) ), true ),
+			'同じパーツをオーバーレイの後に通常の参照で使う'     => array( $nested . $part, true ),
+			'同じパーツを通常の参照の後にオーバーレイで使う'     => array( $part . $nested, true ),
+		);
+		// 追加は一番外側のブロックごとに分けるため、2 個並ぶ内容はグループで包む.
+		foreach ( $cases as $label => list( $content, $rejected ) ) {
+			$cases[ $label ] = array( '<!-- wp:group --><div class="wp-block-group">' . $content . '</div><!-- /wp:group -->', $rejected );
+		}
+		$id = $this->assert_follows_rendering( $cases );
+
+		// オーバーレイに対応しない型（古い WordPress）では、オーバーレイを調べない.
+		$type       = WP_Block_Type_Registry::get_instance()->get_registered( 'core/navigation' );
+		$attributes = $type->attributes;
+		unset( $type->attributes['overlay'] );
+		try {
 			$input = array(
 				'widget_id' => $id,
-				'content'   => $content,
+				'content'   => $nav( $overlay ),
 			);
-			$this->assertSame( 'vk_ai_connector_core_legacy_widget_block', $this->error_code( $this->run_tool( 'update-block-widget', $input ) ), $content );
+			$this->assertNotWPError( $this->run_tool( 'update-block-widget', $input ) );
+		} finally {
+			$type->attributes = $attributes;
 		}
-		// 中身のあるナビゲーションは最新のメニューを使わない.
-		$input = array(
-			'widget_id' => $id,
-			'content'   => $nav( array(), '<!-- wp:navigation-link {"label":"a","url":"#"} /-->' ),
-		);
-		$this->assertNotWPError( $this->run_tool( 'update-block-widget', $input ) );
+	}
 
-		foreach ( array( 'vkac/legacy', 'vkac/plain', 'vkac/loop' ) as $name ) {
-			unregister_block_pattern( $name );
+	/**
+	 * 保存されているブロックウィジェットの本文を ID ごとに返す。
+	 *
+	 * @return array<string, string> ID と本文.
+	 */
+	private function stored_blocks() {
+		$contents = array();
+		foreach ( get_option( 'widget_block' ) as $number => $instance ) {
+			if ( isset( $instance['content'] ) ) {
+				$contents[ 'block-' . $number ] = $instance['content'];
+			}
 		}
+		return $contents;
+	}
+
+	/**
+	 * 本文だけが保存された場合は、残った ID と確認先と続きの番号を返し、同じブロックの再送を案内しない。
+	 *
+	 * @return void
+	 */
+	public function test_add_blocks_placement_rejected() {
+		$content = $this->paragraph( 'first' ) . $this->paragraph( 'second' );
+		foreach ( array( 1, 2 ) as $fail_at ) {
+			$before = array_keys( $this->stored_blocks() );
+			$writes = 0;
+			// 指定した番目のウィジェットを配置に加える保存だけを拒否する.
+			$reject = static function ( $value, $old_value ) use ( &$writes, $fail_at ) {
+				$added = count( $value[ self::AREA ] ) > count( $old_value[ self::AREA ] );
+				return $added && ++$writes === $fail_at ? $old_value : $value;
+			};
+			add_filter( 'pre_update_option_sidebars_widgets', $reject, 10, 2 );
+			$error = $this->run_tool(
+				'add-widget-blocks',
+				array(
+					'area_id' => self::AREA,
+					'content' => $content,
+				)
+			);
+			remove_filter( 'pre_update_option_sidebars_widgets', $reject );
+
+			$saved  = array_values( array_diff( array_keys( $this->stored_blocks() ), $before ) );
+			$orphan = $saved[ $fail_at - 1 ];
+			$data   = $error->get_error_data();
+			$this->assertSame( 'vk_ai_connector_core_widget_add_incomplete', $this->error_code( $error ) );
+			$this->assertCount( $fail_at, $saved );
+			$this->assertSame( array_slice( $saved, 0, $fail_at - 1 ), $data['added_ids'] );
+			$this->assertSame( array( $orphan => '' ), $data['unplaced'] );
+			$this->assertSame( $fail_at, $data['failed_position'] );
+			$this->assertSame( $fail_at + 1, $data['next_position'] );
+			$message = $error->get_error_message();
+			$this->assertStringContainsString( 'not placed in the widget area: ' . $orphan, $message );
+			$this->assertStringContainsString( 'Appearance > Widgets', $message );
+			$this->assertStringContainsString( 1 === $fail_at ? 'send only the blocks from number 2.' : 'There are no other blocks left to send.', $message );
+			$this->assertStringNotContainsString( 'if you retry', $message );
+			$this->assertStringNotContainsString( 'Reason:', $message );
+		}
+	}
+
+	/**
+	 * 本文と配置が保存されていれば、保存後の応答がエラーでも成功にする。
+	 *
+	 * @return void
+	 */
+	public function test_add_blocks_saved_with_error_response() {
+		$fail = static function ( $response, $handler, $request ) {
+			return 'POST' === $request->get_method() ? new WP_Error( 'vkac_fail', 'Response failed.' ) : $response;
+		};
+		add_filter( 'rest_request_after_callbacks', $fail, 10, 3 );
+		$ids = $this->add( $this->paragraph( 'a' ) );
+		remove_filter( 'rest_request_after_callbacks', $fail );
+		$this->assertSame( $ids, wp_get_sidebars_widgets()[ self::AREA ] );
+	}
+
+	/**
+	 * 表示だけ隠すフィルターがあっても保存済みなら成功にし、本体の次の保存で配置から外れた分は伝える。
+	 *
+	 * @return void
+	 */
+	public function test_add_blocks_hidden_from_display() {
+		// 本文に hidden を含むウィジェットを、表示用の配置からだけ除く.
+		$hide = function ( $sidebars ) {
+			$contents = $this->stored_blocks();
+			foreach ( $sidebars as $area_id => $ids ) {
+				if ( is_array( $ids ) ) {
+					$sidebars[ $area_id ] = array_values(
+						array_filter(
+							$ids,
+							static function ( $id ) use ( $contents ) {
+								return false === strpos( $contents[ $id ] ?? '', 'hidden' );
+							}
+						)
+					);
+				}
+			}
+			return $sidebars;
+		};
+		add_filter( 'sidebars_widgets', $hide );
+
+		// 1 個だけの追加と、2 個目が隠れる追加は、どちらも保存済みなので成功する.
+		foreach ( array( $this->paragraph( 'hidden' ), $this->paragraph( 'a' ) . $this->paragraph( 'hidden' ) ) as $content ) {
+			wp_set_sidebars_widgets( array( self::AREA => array() ) );
+			$ids = $this->add( $content );
+			$this->assertSame( $ids, get_option( 'sidebars_widgets' )[ self::AREA ], $content );
+		}
+
+		// 1 個目が隠れると、本体は 2 個目の保存で 1 個目を配置から外す.
+		foreach ( array( 2, 3 ) as $total ) {
+			wp_set_sidebars_widgets( array( self::AREA => array() ) );
+			$before  = array_keys( $this->stored_blocks() );
+			$content = $this->paragraph( 'hidden' ) . $this->paragraph( 'b' ) . ( 3 === $total ? $this->paragraph( 'c' ) : '' );
+			$error   = $this->run_tool(
+				'add-widget-blocks',
+				array(
+					'area_id' => self::AREA,
+					'content' => $content,
+				)
+			);
+
+			$saved = array_values( array_diff( array_keys( $this->stored_blocks() ), $before ) );
+			$data  = $error->get_error_data();
+			$this->assertSame( 'vk_ai_connector_core_widget_add_incomplete', $this->error_code( $error ) );
+			$this->assertCount( 2, $saved );
+			$this->assertSame( array( $saved[1] ), $data['added_ids'] );
+			$this->assertSame( array( $saved[0] => '' ), $data['unplaced'] );
+			$this->assertSame( 3, $data['next_position'] );
+			$this->assertStringContainsString( 3 === $total ? 'send only the blocks from number 3.' : 'There are no other blocks left to send.', $error->get_error_message() );
+		}
+		remove_filter( 'sidebars_widgets', $hide );
 	}
 }
