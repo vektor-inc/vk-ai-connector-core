@@ -292,19 +292,12 @@ class WidgetAbilities {
 		foreach ( $blocks as $index => $block ) {
 			$widget = self::create_block_widget( $area_id, $block );
 			if ( is_wp_error( $widget ) ) {
-				return self::partial_add_error( $area_id, array_column( $added, 'id' ), $index + 1, count( $blocks ), $widget );
+				return self::partial_add_error( $widget, array_column( $added, 'id' ), $index + 1, count( $blocks ) );
 			}
 			$added[] = array(
 				'id'      => $widget['id'],
 				'content' => $widget['content'],
 			);
-			// 本体は表示用に絞った配置を土台に保存するため、先に追加した分が配置から外れていないか確かめる.
-			$ids = array_column( $added, 'id' );
-			foreach ( $ids as $id ) {
-				if ( self::stored_area( $id ) !== $area_id ) {
-					return self::partial_add_error( $area_id, $ids, $index + 1, count( $blocks ) );
-				}
-			}
 		}
 		return array(
 			'area_id' => $area_id,
@@ -357,22 +350,25 @@ class WidgetAbilities {
 		if ( is_wp_error( $widget ) ) {
 			return $widget;
 		}
-		if ( self::INACTIVE_AREA === $widget['sidebar'] ) {
+		// 移動元は、呼び出しの前に保存値で控える.
+		$previous = self::stored_area( $widget['id'] );
+		if ( self::INACTIVE_AREA === $widget['sidebar'] || self::INACTIVE_AREA === $previous ) {
 			return AbilityCategory::vk_ai_connector_core_error( 'inactive_widget_delete', __( 'This widget is already in Inactive Widgets, so nothing was deleted.', 'vk-ai-connector-core' ) );
 		}
 
 		// force を渡すと完全に削除されるため、引数なしで呼ぶ.
 		$response = self::request( 'DELETE', '/wp/v2/widgets/' . $widget['id'] );
-		if ( is_wp_error( $response ) ) {
-			return $response;
-		}
+		// 移動が保存されていれば、応答がエラーでも成功にする.
 		if ( self::INACTIVE_AREA !== self::stored_area( $widget['id'] ) ) {
+			if ( is_wp_error( $response ) ) {
+				return $response;
+			}
 			return AbilityCategory::vk_ai_connector_core_error( 'widget_not_moved', __( 'The widget was not moved to Inactive Widgets; check the widget area before trying again.', 'vk-ai-connector-core' ), 500 );
 		}
 		return array(
 			'id'               => $widget['id'],
 			'area_id'          => self::INACTIVE_AREA,
-			'previous_area_id' => $widget['sidebar'],
+			'previous_area_id' => $previous,
 		);
 	}
 
@@ -704,7 +700,7 @@ class WidgetAbilities {
 	 *
 	 * @param string $area_id エリア ID.
 	 * @param string $content ブロックマークアップ.
-	 * @return array|\WP_Error 追加した ID（id）と保存後の本文（content）、またはエラー。本文だけが保存された場合、エラーデータの saved_id に ID を持つ。
+	 * @return array|\WP_Error 追加した ID（id）と保存後の本文（content）、またはエラー。本文だけが保存された場合、エラーデータの saved_id に ID、saved_area に配置先を持つ。
 	 */
 	private static function create_block_widget( $area_id, $content ) {
 		global $wp_registered_widgets;
@@ -748,8 +744,9 @@ class WidgetAbilities {
 			$error->get_error_code(),
 			$error->get_error_message(),
 			array(
-				'status'   => 500,
-				'saved_id' => $id,
+				'status'     => 500,
+				'saved_id'   => $id,
+				'saved_area' => self::stored_area( $id ),
 			)
 		);
 	}
@@ -767,14 +764,19 @@ class WidgetAbilities {
 		if ( $save['error'] ) {
 			return $save['error'];
 		}
-		if ( is_wp_error( $save['response'] ) ) {
-			return $save['response'];
-		}
+		$response = $save['response'];
+		$stored   = self::stored_content( $widget['id'] );
 		// 同じ内容の再送と区別するため、変わるはずの本文が前のままの場合だけを失敗にする.
-		if ( ( $save['expected'] ?? $content ) !== $before && self::stored_content( $widget['id'] ) === $before ) {
-			return self::not_saved_error( false );
+		$unchanged = ( $save['expected'] ?? $content ) !== $before && $stored === $before;
+		if ( is_wp_error( $response ) ) {
+			// 本体が本文を保存しようとした後のエラーで、保存できていれば成功にする.
+			if ( null === $save['expected'] || null === $stored || $unchanged ) {
+				return $response;
+			}
+			$widget['instance']['raw'] = array( 'content' => $stored );
+			return $widget;
 		}
-		return $save['response'];
+		return $unchanged ? self::not_saved_error( false ) : $response;
 	}
 
 	/**
@@ -1001,34 +1003,26 @@ class WidgetAbilities {
 	/**
 	 * 追加が途中で止まったことを、AI が続きから判断できるエラーにする。
 	 *
-	 * @param string         $area_id   追加先のエリア ID.
-	 * @param string[]       $added_ids 追加できたウィジェット ID.
-	 * @param int            $position  止まった時点のブロックの位置（1 始まり）.
-	 * @param int            $total     ブロックの総数.
-	 * @param \WP_Error|null $error     そのブロックの追加で起きたエラー。追加はできて止める場合は null.
+	 * @param \WP_Error $error     そのブロックの追加で起きたエラー.
+	 * @param string[]  $added_ids 追加できたウィジェット ID.
+	 * @param int       $position  失敗したブロックの位置（1 始まり）.
+	 * @param int       $total     ブロックの総数.
 	 * @return \WP_Error エラー。
 	 */
-	private static function partial_add_error( $area_id, $added_ids, $position, $total, $error = null ) {
-		// 本文を保存したウィジェットを、配置できているものとできていないものに分ける.
-		$saved_id = $error ? ( $error->get_error_data()['saved_id'] ?? '' ) : '';
-		$ids      = '' === $saved_id ? $added_ids : array_merge( $added_ids, array( $saved_id ) );
-		$unplaced = array();
-		foreach ( $ids as $id ) {
-			$area = self::stored_area( $id );
-			if ( $area !== $area_id ) {
-				$unplaced[ $id ] = $area;
-			}
-		}
-		$placed = array_values( array_diff( $ids, array_keys( $unplaced ) ) );
+	private static function partial_add_error( $error, $added_ids, $position, $total ) {
+		// 本文だけが保存されたウィジェットと、その配置先.
+		$data     = $error->get_error_data();
+		$saved_id = $data['saved_id'] ?? '';
+		$unplaced = '' === $saved_id ? array() : array( $saved_id => $data['saved_area'] );
 		// 本文を保存できたブロックは、続きから送る対象に含めない.
-		$next      = $error && '' === $saved_id ? $position : $position + 1;
+		$next      = '' === $saved_id ? $position : $position + 1;
 		$separator = __( ', ', 'vk-ai-connector-core' );
 
 		/* translators: 1: position of the failed block, 2: total number of blocks. */
 		$sentences = array( sprintf( __( 'Adding stopped at block %1$d of %2$d.', 'vk-ai-connector-core' ), $position, $total ) );
-		if ( $placed ) {
+		if ( $added_ids ) {
 			/* translators: %s: list of widget IDs. */
-			$sentences[] = sprintf( __( 'These widgets were already added: %s.', 'vk-ai-connector-core' ), implode( $separator, $placed ) );
+			$sentences[] = sprintf( __( 'These widgets were already added: %s.', 'vk-ai-connector-core' ), implode( $separator, $added_ids ) );
 		}
 		if ( $unplaced ) {
 			/* translators: %s: list of widget IDs. */
@@ -1040,14 +1034,14 @@ class WidgetAbilities {
 			} else {
 				$sentences[] = __( 'There are no other blocks left to send.', 'vk-ai-connector-core' );
 			}
-		} elseif ( $placed ) {
+		} elseif ( $added_ids ) {
 			/* translators: %d: position of the failed block. */
 			$sentences[] = sprintf( __( 'Do not add them again, and send only the blocks from number %d if you retry.', 'vk-ai-connector-core' ), $next );
 		} else {
 			$sentences[] = __( 'No widgets were added.', 'vk-ai-connector-core' );
 		}
 		// 配置できなかったことだけが理由の場合は、上の文と重なるため付けない.
-		if ( $error && 'vk_ai_connector_core_widget_not_placed' !== $error->get_error_code() ) {
+		if ( 'vk_ai_connector_core_widget_not_placed' !== $error->get_error_code() ) {
 			/* translators: %s: error message from WordPress. */
 			$sentences[] = sprintf( __( 'Reason: %s', 'vk-ai-connector-core' ), $error->get_error_message() );
 		}
@@ -1057,7 +1051,7 @@ class WidgetAbilities {
 			OauthConsentText::vk_ai_connector_core_join_sentences( $sentences ),
 			array(
 				'status'          => 500,
-				'added_ids'       => $placed,
+				'added_ids'       => $added_ids,
 				'unplaced'        => $unplaced,
 				'failed_position' => $position,
 				'next_position'   => $next,
@@ -1078,6 +1072,8 @@ class WidgetAbilities {
 	/**
 	 * 本体 REST API を内部で呼び、本体の権限・入力検証・保存フックを通す。
 	 *
+	 * 書き込みの呼び出し中は、本体が読む配置を保存値にする。
+	 *
 	 * @param string $method HTTP メソッド.
 	 * @param string $route  ルート.
 	 * @param array  $params 追加のパラメーター.
@@ -1093,7 +1089,20 @@ class WidgetAbilities {
 		}
 		// 本体の取得処理はグローバルの配置を保存し直すことがあるため、古い値で追加や削除が消えないように読み直す.
 		wp_get_sidebars_widgets();
-		$response = rest_do_request( $request );
+		// 本体は取得した配置を土台に保存するため、表示を絞るフィルターを通すと指定外のウィジェットが配置から外れる.
+		$use_stored = static function () {
+			$sidebars = (array) get_option( 'sidebars_widgets', array() );
+			unset( $sidebars['array_version'] );
+			return $sidebars;
+		};
+		if ( 'GET' !== $method ) {
+			add_filter( 'sidebars_widgets', $use_stored, PHP_INT_MAX );
+		}
+		try {
+			$response = rest_do_request( $request );
+		} finally {
+			remove_filter( 'sidebars_widgets', $use_stored, PHP_INT_MAX );
+		}
 		return $response->is_error() ? $response->as_error() : $response->get_data();
 	}
 }

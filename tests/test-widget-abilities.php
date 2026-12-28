@@ -1473,10 +1473,16 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 		$this->create_template_part( 'vkac-ov-synced', $this->block( 'block', array( 'ref' => $synced ) ) );
 
 		$overlay = array( 'overlay' => 'vkac-ov-legacy' );
-		$never   = $overlay + array( 'overlayMenu' => 'never' );
-		$part    = $this->block( 'template-part', array( 'slug' => 'vkac-ov-nested' ) );
-		$nested  = $nav( array( 'overlay' => 'vkac-ov-nested' ) );
-		$cases   = array(
+		// オーバーレイに対応しない版の本体は、オーバーレイを描画しない.
+		$type = WP_Block_Type_Registry::get_instance()->get_registered( 'core/navigation' );
+		if ( ! isset( $type->attributes['overlay'] ) ) {
+			$this->assert_follows_rendering( array( 'オーバーレイ未対応の版' => array( $nav( $overlay ), false ) ) );
+			return;
+		}
+		$never  = $overlay + array( 'overlayMenu' => 'never' );
+		$part   = $this->block( 'template-part', array( 'slug' => 'vkac-ov-nested' ) );
+		$nested = $nav( array( 'overlay' => 'vkac-ov-nested' ) );
+		$cases  = array(
 			'overlayMenu なし'              => array( $nav( $overlay ), true ),
 			'overlayMenu mobile'          => array( $nav( $overlay + array( 'overlayMenu' => 'mobile' ) ), true ),
 			'overlayMenu always'          => array( $nav( $overlay + array( 'overlayMenu' => 'always' ) ), true ),
@@ -1507,8 +1513,7 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 		}
 		$id = $this->assert_follows_rendering( $cases );
 
-		// オーバーレイに対応しない型（古い WordPress）では、オーバーレイを調べない.
-		$type       = WP_Block_Type_Registry::get_instance()->get_registered( 'core/navigation' );
+		// オーバーレイに対応しない型では、オーバーレイを調べない.
 		$attributes = $type->attributes;
 		unset( $type->attributes['overlay'] );
 		try {
@@ -1596,21 +1601,20 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * 表示だけ隠すフィルターがあっても保存済みなら成功にし、本体の次の保存で配置から外れた分は伝える。
+	 * 指定した ID を表示用の配置からだけ除くフィルターを返す。
 	 *
-	 * @return void
+	 * @param callable $is_hidden ID を受け取り、隠すなら true を返す処理.
+	 * @return callable フィルター.
 	 */
-	public function test_add_blocks_hidden_from_display() {
-		// 本文に hidden を含むウィジェットを、表示用の配置からだけ除く.
-		$hide = function ( $sidebars ) {
-			$contents = $this->stored_blocks();
+	private function hide_widgets( $is_hidden ) {
+		return static function ( $sidebars ) use ( $is_hidden ) {
 			foreach ( $sidebars as $area_id => $ids ) {
 				if ( is_array( $ids ) ) {
 					$sidebars[ $area_id ] = array_values(
 						array_filter(
 							$ids,
-							static function ( $id ) use ( $contents ) {
-								return false === strpos( $contents[ $id ] ?? '', 'hidden' );
+							static function ( $id ) use ( $is_hidden ) {
+								return ! $is_hidden( $id );
 							}
 						)
 					);
@@ -1618,38 +1622,227 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 			}
 			return $sidebars;
 		};
-		add_filter( 'sidebars_widgets', $hide );
+	}
 
-		// 1 個だけの追加と、2 個目が隠れる追加は、どちらも保存済みなので成功する.
-		foreach ( array( $this->paragraph( 'hidden' ), $this->paragraph( 'a' ) . $this->paragraph( 'hidden' ) ) as $content ) {
-			wp_set_sidebars_widgets( array( self::AREA => array() ) );
-			$ids = $this->add( $content );
-			$this->assertSame( $ids, get_option( 'sidebars_widgets' )[ self::AREA ], $content );
+	/**
+	 * 追加・書き換え・削除の結果は保存値で判定し、指定していないウィジェットの配置は変えない。
+	 *
+	 * @return void
+	 */
+	public function test_save_results_and_placement() {
+		foreach ( array( 'add', 'update', 'delete' ) as $operation ) {
+			foreach ( array( 'saved', 'rejected', 'error_response' ) as $outcome ) {
+				foreach ( array( 'none', 'target', 'same_area', 'other_area' ) as $hidden ) {
+					$this->assert_save_case( $operation, $outcome, $hidden );
+				}
+			}
+		}
+	}
+
+	/**
+	 * 配置の保存値を、エリアごとの並び順にそろえる。
+	 *
+	 * @param array $sidebars 配置の保存値.
+	 * @return array 添字を詰めた配置.
+	 */
+	private function ordered( $sidebars ) {
+		return array_map( 'array_values', array_filter( $sidebars, 'is_array' ) );
+	}
+
+	/**
+	 * 組み合わせ 1 件を確かめる。
+	 *
+	 * @param string $operation add / update / delete.
+	 * @param string $outcome   saved / rejected / error_response.
+	 * @param string $hidden    表示から隠す対象。none / target / same_area / other_area.
+	 * @return void
+	 */
+	private function assert_save_case( $operation, $outcome, $hidden ) {
+		$label = "$operation / $outcome / $hidden";
+		wp_set_sidebars_widgets(
+			array(
+				'wp_inactive_widgets' => array(),
+				self::AREA            => array(),
+				self::OTHER           => array(),
+			)
+		);
+		list( $first, $target, $last ) = $this->add( $this->paragraph( 'a' ) . $this->paragraph( 'target' ) . $this->paragraph( 'b' ) );
+		$other                         = $this->run_tool(
+			'add-widget-blocks',
+			array(
+				'area_id' => self::OTHER,
+				'content' => $this->paragraph( 'other' ),
+			)
+		)['added'][0]['id'];
+		$before                        = get_option( 'sidebars_widgets' );
+		$contents                      = $this->stored_blocks();
+
+		// 表示を絞るフィルター。追加の対象は、本文で見分ける.
+		$hide = $this->hide_widgets(
+			function ( $id ) use ( $operation, $hidden, $target, $first, $other ) {
+				if ( 'target' === $hidden && 'add' === $operation ) {
+					return false !== strpos( $this->stored_blocks()[ $id ] ?? '', 'new' );
+				}
+				$ids = array(
+					'target'     => $target,
+					'same_area'  => $first,
+					'other_area' => $other,
+				);
+				return ( $ids[ $hidden ] ?? '' ) === $id;
+			}
+		);
+
+		// 保存を拒否するか、保存した後の応答をエラーにする.
+		$option = 'update' === $operation ? 'pre_update_option_widget_block' : 'pre_update_option_sidebars_widgets';
+		$reject = static function ( $value, $old_value ) {
+			return $old_value;
+		};
+		$fail   = static function ( $response, $handler, $request ) {
+			return 'GET' === $request->get_method() ? $response : new WP_Error( 'vkac_fail', 'Response failed.' );
+		};
+		add_filter( 'sidebars_widgets', $hide );
+		if ( 'rejected' === $outcome ) {
+			add_filter( $option, $reject, 10, 2 );
+		} elseif ( 'error_response' === $outcome ) {
+			add_filter( 'rest_request_after_callbacks', $fail, 10, 3 );
 		}
 
-		// 1 個目が隠れると、本体は 2 個目の保存で 1 個目を配置から外す.
-		foreach ( array( 2, 3 ) as $total ) {
-			wp_set_sidebars_widgets( array( self::AREA => array() ) );
-			$before  = array_keys( $this->stored_blocks() );
-			$content = $this->paragraph( 'hidden' ) . $this->paragraph( 'b' ) . ( 3 === $total ? $this->paragraph( 'c' ) : '' );
-			$error   = $this->run_tool(
+		$inputs = array(
+			'add'    => array(
 				'add-widget-blocks',
 				array(
 					'area_id' => self::AREA,
-					'content' => $content,
+					'content' => $this->paragraph( 'new' ),
+				),
+			),
+			'update' => array(
+				'update-block-widget',
+				array(
+					'widget_id' => $target,
+					'content'   => $this->paragraph( 'new' ),
+				),
+			),
+			'delete' => array( 'delete-widget', array( 'widget_id' => $target ) ),
+		);
+		$result = $this->run_tool( ...$inputs[ $operation ] );
+
+		remove_filter( 'sidebars_widgets', $hide );
+		remove_filter( $option, $reject );
+		remove_filter( 'rest_request_after_callbacks', $fail );
+
+		$after = get_option( 'sidebars_widgets' );
+		// 書き換えと削除の対象が表示から隠れている場合は、何も変えずに断る.
+		if ( 'add' !== $operation && 'target' === $hidden ) {
+			$this->assertWPError( $result, $label );
+			$this->assertSame( $before, $after, $label );
+			$this->assertSame( $contents, $this->stored_blocks(), $label );
+			return;
+		}
+
+		$added    = array_values( array_diff( array_keys( $this->stored_blocks() ), array_keys( $contents ) ) );
+		$expected = $before;
+		$saved    = 'rejected' !== $outcome;
+		if ( $saved && 'add' === $operation ) {
+			$expected[ self::AREA ][] = $added[0];
+		} elseif ( $saved && 'delete' === $operation ) {
+			$expected[ self::AREA ]            = array( $first, $last );
+			$expected['wp_inactive_widgets'][] = $target;
+		}
+		// 本体は配置から外すときに添字を詰めないため、並び順だけを比べる.
+		$this->assertSame( $this->ordered( $expected ), $this->ordered( $after ), $label );
+
+		if ( $saved ) {
+			$this->assertNotWPError( $result, $label );
+		} else {
+			$codes = array(
+				'add'    => 'vk_ai_connector_core_widget_add_incomplete',
+				'update' => 'vk_ai_connector_core_widget_not_saved',
+				'delete' => 'vk_ai_connector_core_widget_not_moved',
+			);
+			$this->assertSame( $codes[ $operation ], $this->error_code( $result ), $label );
+		}
+		if ( 'update' === $operation ) {
+			$this->assertSame( $this->paragraph( $saved ? 'new' : 'target' ), $this->stored_blocks()[ $target ], $label );
+		}
+	}
+
+	/**
+	 * 表示から隠れる追加が先にあっても、続くブロックの保存で配置から外れない。
+	 *
+	 * @return void
+	 */
+	public function test_add_blocks_after_hidden_block() {
+		$hide = $this->hide_widgets(
+			function ( $id ) {
+				return false !== strpos( $this->stored_blocks()[ $id ] ?? '', 'hidden' );
+			}
+		);
+		add_filter( 'sidebars_widgets', $hide );
+		$ids = $this->add( $this->paragraph( 'hidden' ) . $this->paragraph( 'b' ) );
+		remove_filter( 'sidebars_widgets', $hide );
+		$this->assertSame( $ids, get_option( 'sidebars_widgets' )[ self::AREA ] );
+		$this->assertFalse( has_filter( 'sidebars_widgets' ) );
+	}
+
+	/**
+	 * 登録されていないエリアのウィジェットは、本体の整理で一度だけ使用停止中へ移る。
+	 *
+	 * @return void
+	 */
+	public function test_save_keeps_core_placement_cleanup() {
+		foreach ( array( 'add', 'update', 'delete' ) as $operation ) {
+			wp_set_sidebars_widgets(
+				array(
+					'wp_inactive_widgets' => array(),
+					self::AREA            => array(),
+					self::OTHER           => array(),
 				)
 			);
+			list( $target, $gone, $hidden ) = $this->add( $this->paragraph( 'target' ) . $this->paragraph( 'gone' ) . $this->paragraph( 'hidden' ) );
+			wp_set_sidebars_widgets(
+				array(
+					'wp_inactive_widgets' => array(),
+					self::AREA            => array( $target, $hidden ),
+					self::OTHER           => array(),
+					'vkac-gone'           => array( $gone ),
+				)
+			);
+			// 本体はサーバーごとに 1 回だけ配置を整理するため、作り直す.
+			$GLOBALS['wp_rest_server'] = null;
 
-			$saved = array_values( array_diff( array_keys( $this->stored_blocks() ), $before ) );
-			$data  = $error->get_error_data();
-			$this->assertSame( 'vk_ai_connector_core_widget_add_incomplete', $this->error_code( $error ) );
-			$this->assertCount( 2, $saved );
-			$this->assertSame( array( $saved[1] ), $data['added_ids'] );
-			$this->assertSame( array( $saved[0] => '' ), $data['unplaced'] );
-			$this->assertSame( 3, $data['next_position'] );
-			$this->assertStringContainsString( 3 === $total ? 'send only the blocks from number 3.' : 'There are no other blocks left to send.', $error->get_error_message() );
+			$hide = $this->hide_widgets(
+				static function ( $id ) use ( $hidden ) {
+					return $id === $hidden;
+				}
+			);
+			add_filter( 'sidebars_widgets', $hide );
+			$inputs = array(
+				'add'    => array(
+					'add-widget-blocks',
+					array(
+						'area_id' => self::AREA,
+						'content' => $this->paragraph( 'new' ),
+					),
+				),
+				'update' => array(
+					'update-block-widget',
+					array(
+						'widget_id' => $target,
+						'content'   => $this->paragraph( 'new' ),
+					),
+				),
+				'delete' => array( 'delete-widget', array( 'widget_id' => $target ) ),
+			);
+			$result = $this->run_tool( ...$inputs[ $operation ] );
+			remove_filter( 'sidebars_widgets', $hide );
+			$this->assertNotWPError( $result, $operation );
+
+			$after = get_option( 'sidebars_widgets' );
+			$this->assertArrayNotHasKey( 'vkac-gone', $after, $operation );
+			$this->assertSame( 1, count( array_keys( array_merge( ...array_values( array_filter( $after, 'is_array' ) ) ), $gone, true ) ), $operation );
+			$this->assertContains( $gone, $after['wp_inactive_widgets'], $operation );
+			$this->assertContains( $hidden, $after[ self::AREA ], $operation );
 		}
-		remove_filter( 'sidebars_widgets', $hide );
 	}
 
 	/**
