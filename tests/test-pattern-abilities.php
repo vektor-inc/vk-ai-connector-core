@@ -685,18 +685,30 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 	 * @return void
 	 */
 	public function test_update_pattern_keeps_stored_values() {
-		$this->login_as( 'administrator' );
-		$author  = self::factory()->user->create( array( 'role' => 'author' ) );
-		$iframe  = '<iframe src="https://example.com/"></iframe>';
-		$post_id = $this->create_pattern(
-			array(
-				'post_author'  => $author,
-				'post_title'   => 'title ' . $iframe,
-				'post_excerpt' => 'excerpt \\ ' . $iframe,
-				'post_content' => 'content \\ ' . $iframe,
-			)
-		);
-		$before  = get_post( $post_id );
+		$admin  = $this->login_as( 'administrator' );
+		$author = self::factory()->user->create( array( 'role' => 'author' ) );
+		$iframe = '<iframe src="https://example.com/"></iframe>';
+		// マルチサイトでは、特権管理者でないと初期データの HTML が除かれる.
+		if ( is_multisite() ) {
+			grant_super_admin( $admin );
+			kses_init();
+		}
+		try {
+			$post_id = $this->create_pattern(
+				array(
+					'post_author'  => $author,
+					'post_title'   => 'title ' . $iframe,
+					'post_excerpt' => 'excerpt \\ ' . $iframe,
+					'post_content' => 'content \\ ' . $iframe,
+				)
+			);
+		} finally {
+			if ( is_multisite() ) {
+				revoke_super_admin( $admin );
+				kses_init();
+			}
+		}
+		$before = get_post( $post_id );
 		$this->assertStringContainsString( '<iframe', $before->post_content );
 
 		wp_set_current_user( $author );
@@ -1541,6 +1553,149 @@ class PatternAbilitiesTest extends WP_UnitTestCase {
 			$this->assertNotWPError( $result, $name );
 			$this->assertSame( 'raw' === $expected ? $content : wp_kses_post( $content ), $saved, $name );
 		}
+	}
+
+	/**
+	 * 単一サイトで、権限が変わる時点と、付与・取り消しの組み合わせ.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_unfiltered_html_timing() {
+		if ( is_multisite() ) {
+			$this->markTestSkipped( 'マルチサイトは test_update_pattern_super_admin_timing で確かめる.' );
+		}
+		$this->assert_unfiltered_html_timing(
+			static function ( $user, $grant ) {
+				$user->add_cap( 'unfiltered_html', $grant );
+			}
+		);
+	}
+
+	/**
+	 * マルチサイトで、特権管理者が変わる時点と、付与・取り消しの組み合わせ.
+	 *
+	 * @return void
+	 */
+	public function test_update_pattern_super_admin_timing() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'マルチサイトで実行する（WP_MULTISITE=1）.' );
+		}
+		$this->assert_unfiltered_html_timing(
+			static function ( $user, $grant ) {
+				if ( $grant ) {
+					grant_super_admin( $user->ID );
+				} else {
+					revoke_super_admin( $user->ID );
+				}
+			}
+		);
+	}
+
+	/**
+	 * 権限が変わる時点ごとに、書き換えの結果を確かめる.
+	 *
+	 * @param callable $change ユーザーと付与の有無を受け取り、unfiltered_html を変える関数.
+	 * @return void
+	 */
+	private function assert_unfiltered_html_timing( $change ) {
+		$content = '<p>new</p><script>alert(1)</script><iframe src="https://example.com/"></iframe>';
+		// 説明 => 付与なら true・権限が変わる時点・期待する結果.
+		$cases = array(
+			'KSES の登録前に付与'        => array( true, 'before_kses', 'raw' ),
+			'KSES の登録前に取り消し'      => array( false, 'before_kses', 'sanitized' ),
+			'登録後、道具の実行前に付与'       => array( true, 'before_run', 'changed' ),
+			'登録後、道具の実行前に取り消し'     => array( false, 'before_run', 'sanitized' ),
+			'実行中、キャッシュを捨てた後に付与'   => array( true, 'during_run', 'changed' ),
+			'実行中、キャッシュを捨てた後に取り消し' => array( false, 'during_run', 'sanitized' ),
+		);
+		foreach ( $cases as $name => list( $grant, $timing, $expected ) ) {
+			wp_set_current_user( 0 );
+			$user_id = self::factory()->user->create( array( 'role' => 'editor' ) );
+			// 付与する行は権限なし、取り消す行は権限ありから始める.
+			$change( get_userdata( $user_id ), ! $grant );
+			if ( 'before_kses' === $timing ) {
+				$change( get_userdata( $user_id ), $grant );
+			}
+			wp_set_current_user( $user_id );
+			$post_id = $this->create_pattern( array( 'post_author' => $user_id ) );
+			$before  = get_post( $post_id )->post_content;
+
+			if ( 'before_run' === $timing ) {
+				$change( wp_get_current_user(), $grant );
+			}
+			$result = $this->update_with_change(
+				$post_id,
+				static function () use ( $change, $user_id, $grant, $timing ) {
+					if ( 'during_run' === $timing ) {
+						$change( get_userdata( $user_id ), $grant );
+					}
+				},
+				$content
+			);
+			$saved  = get_post( $post_id )->post_content;
+
+			if ( 'changed' === $expected ) {
+				$this->assertSame( 'vk_ai_connector_core_pattern_changed', $this->error_code( $result ), $name );
+				$this->assertSame( $before, $saved, $name );
+				continue;
+			}
+			$this->assertNotWPError( $result, $name );
+			$this->assertSame( 'raw' === $expected ? $content : wp_kses_post( $content ), $saved, $name );
+		}
+	}
+
+	/**
+	 * KSES の登録と同じ時点の権限を、最後の 1 件として記録する.
+	 *
+	 * @return void
+	 */
+	public function test_record_kses_permission() {
+		$recorded = new ReflectionProperty( PatternAbilities::class, 'could_post_any_html_at_kses_init' );
+		$recorded->setAccessible( true );
+		$callback = array( PatternAbilities::class, 'record_kses_permission' );
+		// 本体の kses_init と同じ優先順位で、後に登録する.
+		foreach ( array( 'init', 'set_current_user' ) as $hook ) {
+			$this->assertSame( 10, has_action( $hook, 'kses_init' ), $hook );
+			$this->assertSame( 10, has_action( $hook, $callback ), $hook );
+		}
+
+		$admin  = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$author = self::factory()->user->create( array( 'role' => 'author' ) );
+		if ( is_multisite() ) {
+			grant_super_admin( $admin );
+		}
+		// 説明 => 切り替え先のユーザー・期待する記録.
+		$cases = array(
+			'権限あり'        => array( $admin, true ),
+			'権限なしへ切り替え'   => array( $author, false ),
+			'権限ありへ戻す'     => array( $admin, true ),
+			'ログインしていない状態' => array( 0, false ),
+		);
+		foreach ( $cases as $name => list( $user_id, $expected ) ) {
+			wp_set_current_user( $user_id );
+			$this->assertSame( $expected, $recorded->getValue(), $name );
+		}
+
+		// 記録が無い場合は、キャッシュを捨てる前の権限を使う.
+		wp_set_current_user( $author );
+		$post_id  = $this->create_pattern( array( 'post_author' => $author ) );
+		$previous = $recorded->getValue();
+		$recorded->setValue( null, null );
+		try {
+			$result = $this->update_with_change(
+				$post_id,
+				static function () use ( $author ) {
+					if ( is_multisite() ) {
+						grant_super_admin( $author );
+					} else {
+						get_userdata( $author )->add_cap( 'unfiltered_html' );
+					}
+				}
+			);
+		} finally {
+			$recorded->setValue( null, $previous );
+		}
+		$this->assertSame( 'vk_ai_connector_core_pattern_changed', $this->error_code( $result ) );
 	}
 
 	/**

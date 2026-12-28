@@ -54,6 +54,35 @@ class PatternAbilities {
 	private static $held_locks = array();
 
 	/**
+	 * 本体が最後に KSES の登録を決めた時点で、unfiltered_html があったか。記録が無ければ null.
+	 *
+	 * KSES の登録はリクエスト全体で 1 つのため、ユーザーやサイトごとには持たない.
+	 *
+	 * @var bool|null
+	 */
+	private static $could_post_any_html_at_kses_init = null;
+
+	/**
+	 * KSES の登録と同じ時点の権限を記録するフックを登録する.
+	 *
+	 * @return void
+	 */
+	public static function init() {
+		// 本体の kses_init と同じフック・優先順位で後に登録し、直後に実行する（優先順位を変えないこと）.
+		add_action( 'init', array( self::class, 'record_kses_permission' ) );
+		add_action( 'set_current_user', array( self::class, 'record_kses_permission' ) );
+	}
+
+	/**
+	 * 本体の kses_init が判定に使ったものと同じ権限の有無を記録する.
+	 *
+	 * @return void
+	 */
+	public static function record_kses_permission() {
+		self::$could_post_any_html_at_kses_init = current_user_can( 'unfiltered_html' );
+	}
+
+	/**
 	 * 一覧・取得・書き換えの 3 つの道具を登録する.
 	 *
 	 * @return void
@@ -358,9 +387,11 @@ class PatternAbilities {
 			);
 		}
 		try {
+			// KSES の登録の記録が無い場合に使うため、キャッシュを捨てる前の権限を控える.
+			$could_post_any_html = current_user_can( 'unfiltered_html' );
 			// 排他を取る前に読み込んだ値は使わない.
 			self::forget_cached_values( $post_id, get_current_user_id() );
-			return self::rewrite_pattern( $post_id, $input );
+			return self::rewrite_pattern( $post_id, $input, $could_post_any_html );
 		} finally {
 			self::release_lock( $lock );
 		}
@@ -414,19 +445,17 @@ class PatternAbilities {
 	/**
 	 * 排他の中で、権限と許可を確かめて本文を書き換える。書き換える前の内容は履歴に残す.
 	 *
-	 * @param int                  $post_id パターンの ID.
-	 * @param array<string, mixed> $input   道具の入力.
+	 * @param int                  $post_id             パターンの ID.
+	 * @param array<string, mixed> $input               道具の入力.
+	 * @param bool                 $could_post_any_html キャッシュを捨てる前に unfiltered_html があったか.
 	 * @return array<string, mixed>|\WP_Error 保存後の内容.
 	 */
-	private static function rewrite_pattern( $post_id, $input ) {
+	private static function rewrite_pattern( $post_id, $input, $could_post_any_html ) {
 		$post = self::get_editable_pattern( $post_id );
 		if ( is_wp_error( $post ) ) {
 			return $post;
 		}
 		$synced = self::is_synced( $post->ID );
-
-		// 保存時の KSES の登録は、この時点のユーザーの権限で決まっている.
-		$could_post_any_html = current_user_can( 'unfiltered_html' );
 
 		// 参照を含めた AI の許可を、履歴を作る前に確かめる.
 		$allowed = AiPermissions::check_items( get_current_user_id(), AiPermissions::items_for_ability( self::UPDATE_ABILITY, $input ) );
@@ -616,7 +645,7 @@ class PatternAbilities {
 	 *
 	 * @param \WP_Post             $before              最初に読んだパターン.
 	 * @param bool                 $synced              最初に読んだ同期の有無.
-	 * @param bool                 $could_post_any_html 最初の時点で unfiltered_html があったか.
+	 * @param bool                 $could_post_any_html KSES の登録の記録が無い場合に使う、unfiltered_html の有無.
 	 * @param array<string, mixed> $input               道具の入力.
 	 * @param \WP_User|null        $user                読み直した接続ユーザーを受け取る.
 	 * @return \WP_Post|\WP_Error 読み直したパターン。状態・同期の設定・本文が変わっていた場合、
@@ -633,7 +662,9 @@ class PatternAbilities {
 		// 現在のユーザーのオブジェクトはリクエスト開始時の権限を持つため、作り直して判定する.
 		$user = self::get_reloaded_user( $user_id );
 		// 付与された権限があっても、登録済みの KSES が本文を削るため保存しない.
-		if ( ! $could_post_any_html && $user->has_cap( 'unfiltered_html' ) && false !== has_filter( 'content_save_pre', 'wp_filter_post_kses' ) ) {
+		// 実行中にユーザーが切り替わると KSES が登録し直されるため、記録はこの時点で読む.
+		$could_at_kses_init = self::$could_post_any_html_at_kses_init ?? $could_post_any_html;
+		if ( ! $could_at_kses_init && $user->has_cap( 'unfiltered_html' ) && false !== has_filter( 'content_save_pre', 'wp_filter_post_kses' ) ) {
 			return self::get_changed_error( $post->ID );
 		}
 		$editable = self::get_editable_pattern( $post->ID, $user );
