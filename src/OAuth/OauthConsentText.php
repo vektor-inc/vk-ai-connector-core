@@ -67,7 +67,7 @@ class OauthConsentText {
 	 * @internal
 	 */
 	public static function vk_ai_connector_core_get_consent_text() {
-		$allowed  = array( __( 'Read posts (including drafts) and site information', 'vk-ai-connector-core' ) );
+		$allowed  = array( __( 'Read posts and patterns (including drafts) and site information', 'vk-ai-connector-core' ) );
 		$denied   = array();
 		$explicit = array();
 		$settings = \VektorInc\AiConnectorCore\Permissions\AiPermissions::get( get_current_user_id() );
@@ -78,6 +78,8 @@ class OauthConsentText {
 				$label = __( 'Create or edit terms such as categories and tags', 'vk-ai-connector-core' );
 			} elseif ( 'term_delete' === $key ) {
 				$label = __( 'Delete terms such as categories and tags', 'vk-ai-connector-core' );
+			} elseif ( 'update_pattern' === $key ) {
+				$label = __( 'Rewrite patterns (reusable groups of blocks used on multiple pages)', 'vk-ai-connector-core' );
 			}
 			if ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), $key ) ) {
 				$allowed[] = $label;
@@ -102,6 +104,16 @@ class OauthConsentText {
 		if ( $explicit ) {
 			/* translators: %s: operations requiring explicit permission. */
 			$sentences[] = str_replace( '%', '%%', sprintf( __( 'The following operations remain unavailable until enabled under AI Connections on your profile: %s.', 'vk-ai-connector-core' ), implode( __( ', ', 'vk-ai-connector-core' ), $explicit ) ) );
+		}
+		// 同期パターンの注意は、公開中の記事の書き換えも任せているかで出し分ける.
+		if ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), 'update_pattern' ) ) {
+			if ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), 'live' ) ) {
+				$sentences[] = __( 'Rewriting a synced pattern immediately changes every page that uses it.', 'vk-ai-connector-core' );
+			} else {
+				$live_label = \VektorInc\AiConnectorCore\Permissions\AiPermissions::items()['live']['label'];
+				/* translators: %s: label of the permission to rewrite published posts. */
+				$sentences[] = str_replace( '%', '%%', sprintf( __( 'Published synced patterns cannot be rewritten until "%s" is also entrusted.', 'vk-ai-connector-core' ), $live_label ) );
+			}
 		}
 		if ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), 'term_delete' ) ) {
 			$sentences[] = __( 'Deleting terms such as categories and tags cannot be undone.', 'vk-ai-connector-core' );

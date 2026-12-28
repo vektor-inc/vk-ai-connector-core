@@ -47,18 +47,15 @@ class AbilityCategory {
 	public static function vk_ai_connector_core_register_ability( $name, $args ) {
 		$args['category'] = self::VK_AI_CONNECTOR_CORE_ABILITY_CATEGORY;
 
-		// WordPress の権限判定を先に行い、その後でユーザーの AI 許可を確かめる.
+		// WordPress の権限判定を先に行い、その後でユーザーの AI 許可を確かめる。本体は実行の中でも権限確認を呼ぶため、参照の調査は道具の実行側で行う.
 		$permission_callback         = $args['permission_callback'];
 		$args['permission_callback'] = static function ( $input = null ) use ( $permission_callback, $name ) {
 			$permission = call_user_func( $permission_callback, $input );
 			if ( true !== $permission ) {
 				return $permission;
 			}
-			$item = \VektorInc\AiConnectorCore\Permissions\AiPermissions::item_for_ability( $name, is_array( $input ) ? $input : array() );
-			if ( null === $item || \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), $item ) ) {
-				return true;
-			}
-			return \VektorInc\AiConnectorCore\Permissions\AiPermissions::denied( get_current_user_id(), $item );
+			$items = \VektorInc\AiConnectorCore\Permissions\AiPermissions::items_for_ability( $name, is_array( $input ) ? $input : array(), false );
+			return \VektorInc\AiConnectorCore\Permissions\AiPermissions::check_items( get_current_user_id(), $items );
 		};
 
 		// 呼び出し側の annotations を残しつつ、公開設定を足す.

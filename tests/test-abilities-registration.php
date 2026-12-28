@@ -28,6 +28,27 @@ class AbilitiesRegistrationTest extends WP_UnitTestCase {
 				'idempotent'          => true,
 			),
 			array(
+				'test_condition_name' => 'list-patterns => 読み取り専用',
+				'name'                => 'vk-ai-connector-core/list-patterns',
+				'readonly'            => true,
+				'destructive'         => false,
+				'idempotent'          => true,
+			),
+			array(
+				'test_condition_name' => 'get-pattern => 読み取り専用',
+				'name'                => 'vk-ai-connector-core/get-pattern',
+				'readonly'            => true,
+				'destructive'         => false,
+				'idempotent'          => true,
+			),
+			array(
+				'test_condition_name' => 'update-pattern => 書き込み・破壊的',
+				'name'                => 'vk-ai-connector-core/update-pattern',
+				'readonly'            => false,
+				'destructive'         => true,
+				'idempotent'          => true,
+			),
+			array(
 				'test_condition_name' => 'list-post-types => 読み取り専用',
 				'name'                => 'vk-ai-connector-core/list-post-types',
 				'readonly'            => true,
@@ -116,6 +137,21 @@ class AbilitiesRegistrationTest extends WP_UnitTestCase {
 	public function test_ability_descriptions() {
 		// テストの配列.
 		$test_cases = array(
+			array(
+				'test_condition_name' => 'get-post => パターンの読み方を示す',
+				'name'                => 'vk-ai-connector-core/get-post',
+				'expected_text'       => 'read it with get-pattern.',
+			),
+			array(
+				'test_condition_name' => 'update-pattern => 使っている全ページに反映される',
+				'name'                => 'vk-ai-connector-core/update-pattern',
+				'expected_text'       => 'Changes to a synced pattern appear immediately on every page that uses it.',
+			),
+			array(
+				'test_condition_name' => 'update-pattern => ブロック名を消さない',
+				'name'                => 'vk-ai-connector-core/update-pattern',
+				'expected_text'       => 'Do not remove block names (metadata.name)',
+			),
 			array(
 				'test_condition_name' => 'update-post => 指定しない項目は変わらない',
 				'name'                => 'vk-ai-connector-core/update-post',

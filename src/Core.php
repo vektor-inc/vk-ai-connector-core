@@ -54,6 +54,7 @@ class Core {
 		}
 		self::$initialized = true;
 		Media\AiGeneratedAdmin::init();
+		Content\PatternAbilities::init();
 
 		add_action( 'plugins_loaded', array( Mcp\McpAdapter::class, 'vk_ai_connector_core_load_mcp_adapter' ) );
 		add_action( 'plugins_loaded', array( OAuth\OauthBootstrap::class, 'vk_ai_connector_core_boot_oauth' ), 11 );
@@ -92,6 +93,7 @@ class Core {
 		add_action( 'wp_abilities_api_init', array( Content\PostTypes::class, 'vk_ai_connector_core_register_list_post_types_ability' ) );
 		add_action( 'wp_abilities_api_init', array( Content\PostAbilities::class, 'vk_ai_connector_core_register_post_abilities' ) );
 		add_action( 'wp_abilities_api_init', array( Content\TermAbilities::class, 'register' ) );
+		add_action( 'wp_abilities_api_init', array( Content\PatternAbilities::class, 'register' ) );
 		add_action( 'wp_abilities_api_init', array( Content\SiteEditorAbilities::class, 'register' ) );
 		add_action( 'wp_abilities_api_init', array( Media\ImageUpload::class, 'vk_ai_connector_core_register_upload_media_ability' ) );
 		add_action( 'wp_abilities_api_init', array( Media\UploadToken::class, 'vk_ai_connector_core_register_request_media_upload_ability' ) );

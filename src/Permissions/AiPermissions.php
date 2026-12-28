@@ -7,6 +7,10 @@
 
 namespace VektorInc\AiConnectorCore\Permissions;
 
+use VektorInc\AiConnectorCore\Content\PatternAbilities;
+use VektorInc\AiConnectorCore\Content\PatternReferences;
+use VektorInc\AiConnectorCore\OAuth\OauthConsentText;
+
 /**
  * 操作項目、保存値、道具の認可を管理する。
  *
@@ -39,6 +43,7 @@ class AiPermissions {
 		self::$items = array();
 		$groups      = array(
 			'Posts'      => __( 'Posts', 'vk-ai-connector-core' ),
+			'Patterns'   => __( 'Patterns', 'vk-ai-connector-core' ),
 			'Terms'      => __( 'Categories and tags', 'vk-ai-connector-core' ),
 			'Images'     => __( 'Images', 'vk-ai-connector-core' ),
 			'SiteEditor' => __( 'Site editor', 'vk-ai-connector-core' ),
@@ -162,6 +167,17 @@ class AiPermissions {
 				'group' => 'Posts',
 				'label' => __( 'Move posts to the trash', 'vk-ai-connector-core' ),
 				'note'  => __( 'Published posts disappear from the site. Posts in the trash can be restored by a person.', 'vk-ai-connector-core' ),
+			),
+			'update_pattern'       => array(
+				'group' => 'Patterns',
+				'label' => __( 'Rewrite patterns', 'vk-ai-connector-core' ),
+				'note'  => OauthConsentText::vk_ai_connector_core_join_sentences(
+					array(
+						__( 'Changes to synced patterns appear immediately on every page that uses them.', 'vk-ai-connector-core' ),
+						/* translators: %s: label of the permission to rewrite published posts. */
+						sprintf( __( 'To rewrite published synced patterns, also turn on "%s".', 'vk-ai-connector-core' ), __( 'Rewrite published posts', 'vk-ai-connector-core' ) ),
+					)
+				),
 			),
 			'term_write'           => array(
 				'group' => 'Terms',
@@ -373,8 +389,9 @@ class AiPermissions {
 			'search-media'         => 'search_media',
 			'request-media-upload' => 'image',
 			'request-images'       => 'image',
+			'update-pattern'       => 'update_pattern',
 		);
-		if ( in_array( $operation, array( 'get-post', 'list-post-types', 'get-site-info', 'get-requested-images' ), true ) ) {
+		if ( in_array( $operation, array( 'get-post', 'list-post-types', 'get-site-info', 'get-requested-images', 'list-patterns', 'get-pattern' ), true ) ) {
 			return null;
 		}
 		if ( 'update-post' === $operation ) {
@@ -385,26 +402,104 @@ class AiPermissions {
 	}
 
 	/**
+	 * 道具の実行に必要な項目をすべて返す。
+	 *
+	 * パターンの書き換えは、下書き・レビュー待ちと、同期しておらず直接の参照も無いものは 1 項目。
+	 * それ以外は、パターンと公開中の記事の 2 項目が必要。
+	 *
+	 * 現在のユーザーが両方の項目を任せている場合は、参照を調べずに 2 項目を返す。
+	 *
+	 * @param string               $name             道具名.
+	 * @param array<string, mixed> $input            入力.
+	 * @param bool                 $check_references 参照を調べるか。false なら、参照で変わる分を含めない.
+	 * @return string[] 項目キー。読み取りは空の配列、未知の道具は空文字 1 件。
+	 */
+	public static function items_for_ability( $name, $input, $check_references = true ) {
+		$item = self::item_for_ability( $name, $input );
+		if ( null === $item ) {
+			return array();
+		}
+		if ( PatternAbilities::UPDATE_ABILITY !== $name ) {
+			return array( $item );
+		}
+
+		// 対象が分からない場合は、2 項目を必要とする側に倒す.
+		$post = get_post( isset( $input['id'] ) ? (int) $input['id'] : 0 );
+		$both = array( $item, 'live' );
+		if ( ! $post ) {
+			return $both;
+		}
+		if ( in_array( $post->post_status, array( 'draft', 'pending' ), true ) ) {
+			return array( $item );
+		}
+		if ( PatternAbilities::is_synced( $post->ID ) ) {
+			return $both;
+		}
+
+		// 両方を任せていれば、参照の有無で可否は変わらない.
+		$user_id = get_current_user_id();
+		if ( self::allows( $user_id, $item ) && self::allows( $user_id, 'live' ) ) {
+			return $both;
+		}
+		return $check_references && PatternReferences::exists( $post->ID ) ? $both : array( $item );
+	}
+
+	/**
+	 * 必要な項目をすべて任せているかを判定する。
+	 *
+	 * @param int      $user_id ユーザー ID.
+	 * @param string[] $items   必要な項目キー.
+	 * @return true|\WP_Error すべて許可されていれば true。足りなければ、足りない項目を示すエラー。
+	 */
+	public static function check_items( $user_id, $items ) {
+		$missing = array();
+		foreach ( $items as $item ) {
+			if ( ! self::allows( $user_id, $item ) ) {
+				$missing[] = $item;
+			}
+		}
+		return $missing ? self::denied( $user_id, $missing, $items ) : true;
+	}
+
+	/**
 	 * 不許可の説明を WP_Error で返す。
 	 *
-	 * @param int    $user_id ユーザー ID.
-	 * @param string $item    項目キー.
+	 * @param int             $user_id  ユーザー ID.
+	 * @param string|string[] $missing  任せていない項目キー.
+	 * @param string[]        $required 操作に必要な項目キー.
 	 * @return \WP_Error 不許可エラー。
 	 */
-	public static function denied( $user_id, $item ) {
-		if ( ! isset( self::items()[ $item ] ) ) {
+	public static function denied( $user_id, $missing, $required = array() ) {
+		$missing = (array) $missing;
+		$items   = self::items();
+		if ( array_diff( $missing, array_keys( $items ) ) ) {
 			return new \WP_Error( 'vk_ai_connector_core_unregistered_operation', __( 'This operation is unavailable because it is not registered.', 'vk-ai-connector-core' ), array( 'status' => 403 ) );
 		}
 		$user        = get_userdata( $user_id );
-		$items       = self::items();
-		$label       = isset( $items[ $item ] ) ? $items[ $item ]['label'] : __( 'This operation', 'vk-ai-connector-core' );
+		$labels      = array_map(
+			static function ( $key ) use ( $items ) {
+				return $items[ $key ]['label'];
+			},
+			$missing
+		);
+		$label       = implode( __( ', ', 'vk-ai-connector-core' ), $labels );
 		$profile_url = admin_url( 'profile.php#vk-ai-connector-core-connections' );
 		$edit_url    = admin_url( 'user-edit.php?user_id=' . (int) $user_id . '#vk-ai-connector-core-connections' );
 		/* translators: 1: connected user's name, 2: operation label. */
 		$message  = sprintf( __( 'AI connected as %1$s is not allowed to %2$s on this site.', 'vk-ai-connector-core' ), $user ? $user->display_name : '', $label );
 		$message .= ' ' . __( 'Nothing was changed.', 'vk-ai-connector-core' );
-		/* translators: %s: operation label. */
-		$message .= ' ' . sprintf( __( 'The user can enable "%s" under AI Connections on their profile, or an administrator can enable it on the user edit screen.', 'vk-ai-connector-core' ), $label );
+		// 2 項目が必要な操作は、片方だけ任せても実行できないことを伝える.
+		if ( in_array( 'update_pattern', $required, true ) && in_array( 'live', $required, true ) ) {
+			/* translators: 1: operation label, 2: operation label. */
+			$message .= ' ' . sprintf( __( 'Rewriting this pattern can affect what is published on the site, so it requires both "%1$s" and "%2$s".', 'vk-ai-connector-core' ), $items['update_pattern']['label'], $items['live']['label'] );
+		}
+		if ( count( $labels ) > 1 ) {
+			/* translators: %s: localized list of operation labels. */
+			$message .= ' ' . sprintf( __( 'The user can enable all of the following under AI Connections on their profile, or an administrator can enable them on the user edit screen: %s.', 'vk-ai-connector-core' ), $label );
+		} else {
+			/* translators: %s: operation label. */
+			$message .= ' ' . sprintf( __( 'The user can enable "%s" under AI Connections on their profile, or an administrator can enable it on the user edit screen.', 'vk-ai-connector-core' ), $label );
+		}
 		/* translators: 1: profile URL, 2: user edit URL. */
 		$message .= ' ' . sprintf( __( 'User: %1$s Administrator: %2$s', 'vk-ai-connector-core' ), $profile_url, $edit_url );
 		$message .= ' ' . __( 'AI cannot change this setting.', 'vk-ai-connector-core' );

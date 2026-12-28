@@ -135,7 +135,7 @@ class PermissionItemsTest extends WP_UnitTestCase {
 		}
 		$this->assertWPError( $results[ count( $cases ) ] );
 		$this->assertWPError( $results[ count( $cases ) + 1 ] );
-		$this->assertSame( array( 'draft', 'live', 'publish', 'trash', 'term_write', 'term_delete', 'image' ), array_slice( array_keys( $items ), 0, 7 ) );
+		$this->assertSame( array( 'draft', 'live', 'publish', 'trash', 'update_pattern', 'term_write', 'term_delete', 'image' ), array_slice( array_keys( $items ), 0, 8 ) );
 		$this->assertWPError( Permissions::register_item( 'sample/outside', array() ) );
 	}
 
@@ -364,7 +364,7 @@ class PermissionItemsTest extends WP_UnitTestCase {
 		$this->assertSame( 'All', AiPermissions::summary( $user_id ) );
 		$this->assertStringNotContainsString( 'profile:', OauthConsentText::vk_ai_connector_core_get_consent_text() );
 		AiPermissions::save( $user_id, 'select', array( 'permission-fixture/edit', 'missing/edit' ) );
-		$this->assertSame( 'Some (1 of 21)', AiPermissions::summary( $user_id ) );
+		$this->assertSame( 'Some (1 of 22)', AiPermissions::summary( $user_id ) );
 		$this->assertStringContainsString( 'This site does not allow', OauthConsentText::vk_ai_connector_core_get_consent_text() );
 	}
 

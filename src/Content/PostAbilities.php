@@ -66,6 +66,7 @@ class PostAbilities {
 						__( 'Returns one post by ID: title, content (block editor saved format), status, excerpt, slug, featured image ID, assigned term IDs, and the edit and preview URLs.', 'vk-ai-connector-core' ),
 						__( 'Read-only: it changes nothing.', 'vk-ai-connector-core' ),
 						__( 'Use it before update-post to read the current content; the connected user must be allowed to edit the post.', 'vk-ai-connector-core' ),
+						__( 'The "ref" of a wp:block block in the content is a pattern ID; read it with get-pattern.', 'vk-ai-connector-core' ),
 					)
 				),
 				'input_schema'        => array(
