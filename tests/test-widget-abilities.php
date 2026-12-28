@@ -1651,4 +1651,21 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 		}
 		remove_filter( 'sidebars_widgets', $hide );
 	}
+
+	/**
+	 * 移した先が表示用の配置から隠れていても、保存済みなら削除を成功にする。
+	 *
+	 * @return void
+	 */
+	public function test_delete_widget_hidden_from_display() {
+		$id   = $this->add( $this->paragraph( 'a' ) )[0];
+		$hide = static function ( $sidebars ) {
+			$sidebars['wp_inactive_widgets'] = array();
+			return $sidebars;
+		};
+		add_filter( 'sidebars_widgets', $hide );
+		$this->assertNotWPError( $this->run_tool( 'delete-widget', array( 'widget_id' => $id ) ) );
+		remove_filter( 'sidebars_widgets', $hide );
+		$this->assertContains( $id, get_option( 'sidebars_widgets' )['wp_inactive_widgets'] );
+	}
 }

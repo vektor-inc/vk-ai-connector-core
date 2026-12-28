@@ -366,7 +366,7 @@ class WidgetAbilities {
 		if ( is_wp_error( $response ) ) {
 			return $response;
 		}
-		if ( self::INACTIVE_AREA !== wp_find_widgets_sidebar( $widget['id'] ) ) {
+		if ( self::INACTIVE_AREA !== self::stored_area( $widget['id'] ) ) {
 			return AbilityCategory::vk_ai_connector_core_error( 'widget_not_moved', __( 'The widget was not moved to Inactive Widgets; check the widget area before trying again.', 'vk-ai-connector-core' ), 500 );
 		}
 		return array(
