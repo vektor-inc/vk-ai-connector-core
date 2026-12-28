@@ -1187,7 +1187,8 @@ class WidgetAbilitiesTest extends WP_UnitTestCase {
 						'overlay' => 'vkac-legacy',
 					)
 				),
-				true,
+				// オーバーレイに対応しない版の本体は、オーバーレイを描画しない.
+				isset( WP_Block_Type_Registry::get_instance()->get_registered( 'core/navigation' )->attributes['overlay'] ),
 			),
 		);
 
