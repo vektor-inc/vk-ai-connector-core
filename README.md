@@ -106,7 +106,7 @@ VK AI Connector など、この Core を同梱したプラグインが有効な�
 | `vk_ai_connector_core_permissions_init` の中で `Permissions::register_item()` を呼ぶ | 設定画面に項目が出ず、`Permissions::check()` が常に拒否します |
 | `permission_callback` で WordPress の権限を確認したあと、`Permissions::check()` を返す | 設定画面でチェックを外しても、AI が実行できます |
 | 扱う対象（投稿タイプ・カスタムフィールドのキーなど）を限定する | 他のプラグインの内部データや個人情報まで読み書きできてしまいます |
-| `Permissions` クラスが無いときはアビリティを登録しない | Core を同梱したプラグインを無効にしたとき、利用者の許可設定を通さない道具が残ります |
+| `Permissions` クラスが無いときはアビリティを登録しない | Core を同梱したプラグインを無効にした状態で道具を呼ぶと Fatal Error になります（クラスが無ければ確認を飛ばす書き方にすると、利用者の許可設定を通さない道具が残ります） |
 
 ### サンプル
 
@@ -245,6 +245,8 @@ add_action(
 	}
 );
 ```
+
+追加した道具の名前は、MCP の道具一覧（`tools/list`）には直接出ません。AI は `discover-abilities`（道具を探す道具）で見つけて、`execute-ability`（見つけた道具を実行する道具）で呼びます。
 
 ### AI に作ってもらう場合
 
