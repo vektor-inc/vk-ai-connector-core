@@ -169,7 +169,7 @@ class AiPermissionsTest extends WP_UnitTestCase {
 		ob_start();
 		\VektorInc\AiConnectorCore\Permissions\PermissionsProfile::render( get_userdata( $user_id ) );
 		$output = ob_get_clean();
-		$this->assertSame( 5, substr_count( $output, 'scope="rowgroup"' ) );
+		$this->assertSame( 6, substr_count( $output, 'scope="rowgroup"' ) );
 		foreach ( array( 'Posts', 'Patterns', 'Rewrite patterns', 'Images', 'Categories and tags', 'Create or edit terms', 'Delete terms', 'This cannot be undone.' ) as $label ) {
 			$this->assertStringContainsString( $label, $output );
 		}
@@ -188,7 +188,7 @@ class AiPermissionsTest extends WP_UnitTestCase {
 		$document = new DOMDocument();
 		$document->loadHTML( '<?xml encoding="UTF-8">' . $output );
 		$xpath = new DOMXPath( $document );
-		$this->assertSame( 5, $xpath->query( '//table[contains(@class, "vk-ai-permissions-table")]/tbody' )->length );
+		$this->assertSame( 6, $xpath->query( '//table[contains(@class, "vk-ai-permissions-table")]/tbody' )->length );
 		$this->assertSame( 1, $xpath->query( '//caption[text()="Choose operations to allow"]' )->length );
 		$this->assertSame( 1, $xpath->query( '//*[@role="status"]' )->length );
 		$buttons = $xpath->query( '//div[@class="vk-ai-permissions-bulk"][@hidden]/button' );

@@ -47,6 +47,7 @@ class AiPermissions {
 			'Terms'      => __( 'Categories and tags', 'vk-ai-connector-core' ),
 			'Images'     => __( 'Images', 'vk-ai-connector-core' ),
 			'SiteEditor' => __( 'Site editor', 'vk-ai-connector-core' ),
+			'Widgets'    => __( 'Widgets', 'vk-ai-connector-core' ),
 		);
 		foreach ( self::core_items() as $key => $item ) {
 			self::store_item(
@@ -254,6 +255,41 @@ class AiPermissions {
 				'label' => __( 'Update a navigation menu', 'vk-ai-connector-core' ),
 				'note'  => __( 'Changes appear on the site immediately.', 'vk-ai-connector-core' ),
 			),
+			'list_widget_areas'    => array(
+				'group' => 'Widgets',
+				'label' => __( 'List widget areas', 'vk-ai-connector-core' ),
+				'note'  => '',
+			),
+			'get_widget_area'      => array(
+				'group' => 'Widgets',
+				'label' => __( 'Get the widgets in a widget area', 'vk-ai-connector-core' ),
+				'note'  => '',
+			),
+			'add_widget_blocks'    => array(
+				'group' => 'Widgets',
+				'label' => __( 'Add blocks to widget areas', 'vk-ai-connector-core' ),
+				'note'  => __( 'Changes appear on the site immediately.', 'vk-ai-connector-core' ),
+			),
+			'update_block_widget'  => array(
+				'group' => 'Widgets',
+				'label' => __( 'Rewrite block widgets', 'vk-ai-connector-core' ),
+				'note'  => OauthConsentText::vk_ai_connector_core_join_sentences(
+					array(
+						__( 'Changes appear on the site immediately.', 'vk-ai-connector-core' ),
+						__( 'Text changes cannot be undone because widgets have no revision history.', 'vk-ai-connector-core' ),
+					)
+				),
+			),
+			'delete_widget'        => array(
+				'group' => 'Widgets',
+				'label' => __( 'Remove widgets from widget areas', 'vk-ai-connector-core' ),
+				'note'  => OauthConsentText::vk_ai_connector_core_join_sentences(
+					array(
+						__( 'Changes appear on the site immediately.', 'vk-ai-connector-core' ),
+						__( 'A person can restore removed widgets from Inactive Widgets.', 'vk-ai-connector-core' ),
+					)
+				),
+			),
 		);
 	}
 
@@ -379,6 +415,11 @@ class AiPermissions {
 			'list-navigation'      => 'list_navigation',
 			'get-navigation'       => 'get_navigation',
 			'update-navigation'    => 'update_navigation',
+			'list-widget-areas'    => 'list_widget_areas',
+			'get-widget-area'      => 'get_widget_area',
+			'add-widget-blocks'    => 'add_widget_blocks',
+			'update-block-widget'  => 'update_block_widget',
+			'delete-widget'        => 'delete_widget',
 			'create-term'          => 'term_write',
 			'update-term'          => 'term_write',
 			'delete-term'          => 'term_delete',

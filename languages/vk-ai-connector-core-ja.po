@@ -1101,3 +1101,118 @@ msgstr "書き換えの途中でパターン %d が変更されたため、書�
 
 msgid "The pattern %d is being rewritten by another request, so it was not rewritten. Call get-pattern to read it again, then retry."
 msgstr "ID %d のパターンは別の処理が書き換えている途中のため、書き換えませんでした。get-pattern で読み直してから、もう一度実行してください。"
+
+msgid "Widgets"
+msgstr "ウィジェット"
+
+msgid "List widget areas"
+msgstr "ウィジェットエリアの一覧を取得"
+
+msgid "Get the widgets in a widget area"
+msgstr "ウィジェットエリアの中身を取得"
+
+msgid "Add blocks to widget areas"
+msgstr "ウィジェットエリアにブロックを追加"
+
+msgid "Rewrite block widgets"
+msgstr "ブロックウィジェットの中身を書き換える"
+
+msgid "Remove widgets from widget areas"
+msgstr "ウィジェットエリアからウィジェットを削除"
+
+msgid "Text changes cannot be undone because widgets have no revision history."
+msgstr "ウィジェットには履歴が無いため、文章の変更は元に戻せません。"
+
+msgid "A person can restore removed widgets from Inactive Widgets."
+msgstr "削除したウィジェットは、「使用停止中のウィジェット」から人が戻せます。"
+
+msgid "Rewriting block widgets cannot be undone."
+msgstr "ブロックウィジェットの書き換えは元に戻せません。"
+
+msgid "Lists the registered widget areas of this site with their IDs and widget counts."
+msgstr "このサイトに登録されているウィジェットエリアを、ID とウィジェットの数を添えて一覧取得します。"
+
+msgid "Gets the widgets in a widget area in display order."
+msgstr "ウィジェットエリアのウィジェットを並び順で取得します。"
+
+msgid "Block widgets include their raw block markup, and legacy widgets include their type and what they display."
+msgstr "ブロックウィジェットは生のブロックマークアップを、旧形式のウィジェットは種類と表示内容を返します。"
+
+msgid "Adds blocks to the end of a widget area."
+msgstr "ウィジェットエリアの末尾にブロックを追加します。"
+
+msgid "Each top-level block is saved as a separate block widget in the given order, so do not wrap them in a group block."
+msgstr "一番外側のブロックは渡した順にそれぞれ別のブロックウィジェットとして保存するため、グループブロックで囲まないでください。"
+
+msgid "Changes appear on the live site immediately."
+msgstr "変更はすぐに公開中のサイトへ反映されます。"
+
+msgid "Adding to an empty widget area can replace the default content the theme shows there."
+msgstr "空のウィジェットエリアに追加すると、テーマがそこに表示していた標準の内容が切り替わる場合があります。"
+
+msgid "If it stops partway, do not send the blocks that were already added again."
+msgstr "途中で止まった場合は、追加済みのブロックをもう一度送らないでください。"
+
+msgid "Replaces the whole content of one block widget with exactly one top-level block."
+msgstr "ブロックウィジェット1個の中身を、一番外側が1個のブロックで丸ごと差し替えます。"
+
+msgid "Tell the user this before you change a widget."
+msgstr "ウィジェットを変更する前に、このことを利用者に伝えてください。"
+
+msgid "Legacy widgets cannot be changed."
+msgstr "旧形式のウィジェットは変更できません。"
+
+msgid "Removes a block or legacy widget from its widget area and moves it to Inactive Widgets, where a person can restore it."
+msgstr "ブロックまたは旧形式のウィジェットをエリアから外して「使用停止中のウィジェット」へ移し、人が元に戻せる状態にします。"
+
+msgid "Removing the last widget in a widget area can make the theme show its default content there."
+msgstr "ウィジェットエリア内の最後のウィジェットを削除すると、テーマ標準の内容が表示される場合があります。"
+
+msgid "You cannot manage widgets; ask an administrator to perform this operation."
+msgstr "ウィジェットを管理する権限がありません。管理者に操作を依頼してください。"
+
+msgid "Widgets cannot be added to Inactive Widgets; choose a widget area from list-widget-areas."
+msgstr "「使用停止中のウィジェット」には追加できません。list-widget-areas が返すウィジェットエリアを指定してください。"
+
+msgid "This is a legacy widget, so its content cannot be changed; nothing was changed."
+msgstr "このウィジェットは旧形式のため中身を変更できません。何も変更していません。"
+
+msgid "A block widget can contain only one top-level block; add the other blocks with add-widget-blocks."
+msgstr "ブロックウィジェットに入れられる一番外側のブロックは1個だけです。ほかのブロックは add-widget-blocks で追加してください。"
+
+msgid "This widget is already in Inactive Widgets, so nothing was deleted."
+msgstr "このウィジェットはすでに「使用停止中のウィジェット」にあるため、何も削除していません。"
+
+msgid "The widget was not moved to Inactive Widgets; check the widget area before trying again."
+msgstr "ウィジェットを「使用停止中のウィジェット」へ移せませんでした。もう一度試す前にウィジェットエリアを確認してください。"
+
+msgid "The widget does not exist; list the widget areas and get the widgets first."
+msgstr "指定したウィジェットが存在しません。先にウィジェットエリアの一覧と中身を取得してください。"
+
+msgid "The content has HTML outside of blocks; send block markup only, and nothing was saved."
+msgstr "ブロックの外に HTML があります。ブロックマークアップだけを送ってください。何も保存していません。"
+
+msgid "The content is empty; send at least one block, and nothing was saved."
+msgstr "内容が空です。ブロックを1個以上送ってください。何も保存していません。"
+
+#, php-format
+msgid "Adding stopped at block %1$d of %2$d."
+msgstr "%2$d個中%1$d個目のブロックで追加が止まりました。"
+
+#, php-format
+msgid "These widgets were already added: %s."
+msgstr "次のウィジェットは追加済みです: %s。"
+
+#, php-format
+msgid "Do not add them again, and send only the blocks from number %d if you retry."
+msgstr "これらは追加し直さず、やり直す場合は%d個目以降のブロックだけを送ってください。"
+
+msgid "No widgets were added."
+msgstr "ウィジェットは追加されていません。"
+
+#, php-format
+msgid "Reason: %s"
+msgstr "理由: %s"
+
+msgid "The widget area does not exist; list the widget areas first."
+msgstr "指定したウィジェットエリアが存在しません。先にウィジェットエリアの一覧を取得してください。"

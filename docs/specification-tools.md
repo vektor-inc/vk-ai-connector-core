@@ -2,7 +2,7 @@
 
 issue #7 で確定し、issue #27 で変更した仕様です。
 
-issue #35 で分類項目の操作、issue #76 でパターンの操作を追加しました。
+issue #35 で分類項目の操作、issue #76 でパターンの操作、issue #78 でウィジェットの操作を追加しました。
 
 ## 結論
 
@@ -27,6 +27,7 @@ Core の道具は、つないだ WordPress ユーザーの権限と、そのユ�
 - `get-post`: 記事を 1 件取得する。読み取り専用。本文の `wp:block` の `ref` はパターンの ID で、`get-pattern` で読める（道具の説明にも書く）
   - 必要な権限: その記事を編集する権限（`edit_post`）
 - `list-patterns` / `get-pattern` / `update-pattern`: パターンを一覧・読み取り・書き換える（詳細は「パターンの操作」）
+- `list-widget-areas` / `get-widget-area` / `add-widget-blocks` / `update-block-widget` / `delete-widget`: ウィジェットエリアの中身を確認・編集する（詳細は「ウィジェットの操作」）
 - `create-draft`: 下書きを作る。常に下書きで、公開はしない
   - 必要な権限: その投稿タイプの記事を作る権限（`create_posts`）
 - `update-post`: 記事を書き換える。指定した項目だけを変え、記事の状態は変えない。公開中の記事も書き換えられ、すぐにサイトに反映される
@@ -131,7 +132,7 @@ add_action( 'vk_ai_connector_core_permissions_init', static function () {
 
 登録しただけでは道具を止めません。自分のアビリティの `permission_callback` で WordPress の権限を先に確かめ、その最後で `Permissions::check( get_current_user_id(), 'my-plugin/publish-menu' )` を返してください。戻り値は `true|WP_Error`。真偽値だけ必要なら `Permissions::allows( $user_id, $key )` を使います。Core は他プラグインのアビリティを自動では包みません。未登録キーは常に拒否し、プロフィールで有効にする案内も出しません。
 
-キーは `<plugin>/<operation>`。プラグイン識別子と操作名は英小文字・数字の並びをハイフンで区切れます（先頭・末尾・連続区切り不可）。正規表現は `^[a-z0-9]+(?:-[a-z0-9]+)*/[a-z0-9]+(?:-[a-z0-9]+)*$`。`draft`, `live`, `publish`, `trash`, `term_write`, `term_delete`, `image`, `search_media` と `vk-ai-connector-core/` は予約です。グループ識別子は英小文字・数字をハイフンまたはアンダースコアで区切ります。Core のグループには追加できません。同じグループ識別子は同じ表示名を使い、他プラグインの項目は Core の後ろに登録順で並びます。
+キーは `<plugin>/<operation>`。プラグイン識別子と操作名は英小文字・数字の並びをハイフンで区切れます（先頭・末尾・連続区切り不可）。正規表現は `^[a-z0-9]+(?:-[a-z0-9]+)*/[a-z0-9]+(?:-[a-z0-9]+)*$`。Core の項目キー（`draft`・`live`・`publish`・`trash`・`update_pattern`・`term_write`・`term_delete`・`image`・`search_media`、サイトエディターの `list_templates` などと、ウィジェットの `list_widget_areas`・`get_widget_area`・`add_widget_blocks`・`update_block_widget`・`delete_widget`）と `vk-ai-connector-core/` は予約です。グループ識別子は英小文字・数字をハイフンまたはアンダースコアで区切ります。Core のグループには追加できません。同じグループ識別子は同じ表示名を使い、他プラグインの項目は Core の後ろに登録順で並びます。
 
 表示文字列は登録側で翻訳して渡します。グループ名は対象の名詞、項目名は「メニューを公開する」のように目的語と動詞で書きます。補足は利用者が許すかを決めるのに必要な結果だけを 1〜2 文で書きます。キーの意味と `default_denied` の既定値は後から変えないでください。
 
@@ -265,3 +266,33 @@ reasons は `featured_image`、`content_image`、`query_match`。matched_fields 
 
 パターンの新規作成、テーマやプラグインに同梱されたパターン、`get-pattern` で読んでから `update-pattern` を呼ぶまでの間の同時編集の検知（`update-post` にも無い）は対象外です。使用箇所の数の返却と書き換え前の確認（`confirmed`）は入れません。許可する項目を先に利用者が選べ、確認済みの印は AI の自己申告で確実な歯止めにならないためです。「公開中の記事を書き換える」などにパターンを含める案は、保存済みの人の AI ができることが黙って増えるため採りません。
 
+## ウィジェットの操作（issue #78）
+
+`Content/WidgetAbilities` に道具をまとめます。接続ユーザーの `edit_theme_options`（読み取りも含む）と「AI に任せる操作」の個別許可の両方が必要です。許可項目は「ウィジェット」グループの 5 項目で、道具と 1 対 1 です。初期拒否にはしません。
+
+### 道具と入出力
+
+- `list-widget-areas`: 入力なし。登録済みのエリアを `items`（`id`・`name`・`description`・`widget_count`）と `total` で返す。使用停止中のウィジェットは含めない
+- `get-widget-area`: 入力は `area_id`。`widgets` を並び順で返す。ブロックは `id`・`format: block`・`content`（生のブロックマークアップ）、旧形式は `id`・`format: legacy`・`type`・`name`・`rendered`（表示される HTML）で、本体が設定値を公開する種類は `settings` も返す
+- `add-widget-blocks`: 入力は `area_id` と `content`。一番外側のブロックごとに別々のブロックウィジェットにして、渡した順で末尾に追加する。グループで囲まない。返すのは `added`（`id` と保存後の `content`）。本文は `serialize_block()` で組み立て直すため、区切りコメントの書き方が渡したものと変わる場合がある
+- `update-block-widget`: 入力は `widget_id` と `content`。ブロックウィジェット 1 個の中身を差し替え、保存後の `content` を返す。旧形式は変更せず断る
+- `delete-widget`: 入力は `widget_id`。ブロックも旧形式も「使用停止中のウィジェット」へ移し、移ったことを確かめて返す
+
+印（annotations）は、一覧・取得が `readonly: true`・`idempotent: true`、追加が `destructive: false`・`idempotent: false`、書き換えが `destructive: true`・`idempotent: true`、削除が `destructive: true`・`idempotent: false` です。
+
+### 検査と断る場合
+
+- 追加と書き換えは、空の内容と、ブロックの外に HTML がある内容を保存せずに断る。ブロックの間の空白と改行は無視する
+- 書き換えは、一番外側のブロックがちょうど 1 個のときだけ受け付ける。2 個以上入ると、管理画面のウィジェット画面で保存したときに 2 個目以降が消えるため
+- 追加は全ブロックを検査してから保存を始める。途中で保存に失敗したときは、追加できたウィジェット ID と失敗した位置をエラーの文に含める。やり直しによる二重追加を防ぐため
+- 存在しないエリア・ウィジェットは、一覧の取得を促すエラーにする。使用停止中のウィジェットへの追加と、そこにあるウィジェットの削除は断る
+
+### 保存と反映
+
+保存には `rest_do_request()` で本体の `/wp/v2/sidebars`・`/wp/v2/widgets` を使います。採番、`instance` の保存、保存フック、`unfiltered_html` が無いユーザーの内容の無害化を本体に任せるためです。削除は `force` を渡さないため、設定値は残り、人が管理画面で戻せます。本体の取得処理は、登録されていないエリアにあるウィジェットを使用停止中へ移すなど、配置を整理して保存することがあります。このとき本体はグローバル変数に残った配置を書き戻すため、同じ処理の中で追加したあとに取得すると追加が消えます。これを防ぐため、REST を呼ぶ前に毎回 `wp_get_sidebars_widgets()` で配置を読み直します。
+
+追加・書き換え・削除はすぐ公開画面に反映されます。ウィジェットには履歴が無いため、書き換えた文章は元に戻せません。この注意は許可項目の補足、道具の説明（利用者へ先に伝える指示を含む）、許可画面に出します。空のエリアへの追加と、エリア内の最後のウィジェットの削除では、テーマ標準の表示が切り替わる場合があり、追加と削除の道具の説明に書きます。
+
+### 対応しないこと・採らなかった案
+
+ウィジェットの並べ替え、別のエリアへの移動、旧形式の追加と中身の変更、完全な削除は対象外です。許可項目を「読む・書く」の 2 項目にまとめる案は、元に戻せない書き換えと戻せる削除を別々に選べなくなるため採りません。`sidebars_widgets` と `widget_block` のオプションを直接書き換える案は、本体の採番・検証・保存フックを通らないため採りません。複数のブロックをグループで囲んで 1 個にする案は、利用者が指示していない囲みが増えるため採りません。

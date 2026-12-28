@@ -88,6 +88,8 @@ PHPUnit は `npx wp-env run tests-cli --env-cwd="wp-content/plugins/$(basename "
 
 パターンは `list-patterns`・`get-pattern` で読み、`update-pattern` で本文を書き換えられます。書き換えにはプロフィールの「パターンを書き換える」が必要で、公開中の同期パターンと、公開中などで参照されている同期していないパターンには「公開中の記事を書き換える」も必要です。詳細は [道具の仕様](docs/specification-tools.md#パターンの操作issue-76) を参照してください。
 
+ウィジェットエリアは `list-widget-areas`・`get-widget-area` で確認し、`add-widget-blocks`・`update-block-widget`・`delete-widget` で編集できます。外観を編集できる権限と、プロフィールの「AI に任せる操作」の許可が必要です。ブロックウィジェットの書き換えは元に戻せません。削除したウィジェットは「使用停止中のウィジェット」へ移ります。詳細は [道具の仕様](docs/specification-tools.md#ウィジェットの操作issue-78) を参照してください。
+
 ## 他プラグインの AI 操作許可
 
 同梱 Core の公開クラス `VektorInc\AiConnectorCore\Permissions` を使うと、自分の操作をプロフィールと OAuth 許可画面に表示できます。`vk_ai_connector_core_permissions_init` 内で `register_item( 'my-plugin/publish-menu', $args )` を呼びます。引数は `group`、`group_label`、`label`、`note`、任意の `ability` と `default_denied`（省略時 false）です。
