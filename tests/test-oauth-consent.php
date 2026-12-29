@@ -9,7 +9,6 @@
 // phpcs:disable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- DOM のプロパティ名を使うため。
 
 use VektorInc\AiConnectorCore\Permissions\AiPermissions;
-use VektorInc\AiConnectorCore\OAuth\OauthConsentMarkup;
 use VektorInc\AiConnectorCore\OAuth\OauthConsentText;
 
 /**
@@ -105,16 +104,17 @@ class OauthConsentTest extends WP_UnitTestCase {
 	 *
 	 * @param string      $client_name AI の名前.
 	 * @param string|null $directory   画面ファイルの置き場所。null ならライブラリ本来の場所.
+	 * @param string      $publisher   検証済みの提供元の名前。空なら未検証.
 	 * @return string 画面の HTML.
 	 */
-	private function render_screen( $client_name = 'Claude Code', $directory = null ) {
+	private function render_screen( $client_name = 'Claude Code', $directory = null, $publisher = '' ) {
 		$data = array(
 			'state'        => 'test-state',
 			'client_name'  => $client_name,
 			'client_id'    => 'https://example.com/client.json',
 			'client_uri'   => '',
-			'verified'     => false,
-			'publisher'    => '',
+			'verified'     => '' !== $publisher,
+			'publisher'    => $publisher,
 			'site_name'    => 'サンプル工務店',
 			'consent_url'  => 'https://example.com/oauth/consent',
 			'display_href' => 'https://example.com/client.json',
@@ -404,34 +404,234 @@ class OauthConsentTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * 画面ファイルの写しを一時ディレクトリに置いて描画する.
+	 *
+	 * @param string $search  画面ファイルの中で置き換える文字列.
+	 * @param string $replace 置き換え後の文字列.
+	 * @return string 画面の HTML.
+	 */
+	private function render_copied_screen( $search = '', $replace = '' ) {
+		$directory = trailingslashit( get_temp_dir() ) . uniqid( 'consent-', true ) . '/';
+		wp_mkdir_p( $directory );
+		$template = file_get_contents( dirname( __DIR__ ) . '/vendor/wp-media/mcp-oauth/inc/Views/templates/consent-screen.php' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- 同梱ファイルを読むだけ.
+		if ( '' !== $search ) {
+			$this->assertStringContainsString( $search, $template, '置き換える文字列がある' );
+			$template = str_replace( $search, $replace, $template );
+		}
+		file_put_contents( $directory . 'consent-screen.php', $template ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- テスト用の一時ファイル.
+
+		$html = $this->render_screen( 'Claude Code', $directory );
+		wp_delete_file( $directory . 'consent-screen.php' );
+		rmdir( $directory ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- テスト用の一時ディレクトリ.
+		return $html;
+	}
+
+	/**
 	 * 関数 OauthConsentText::vk_ai_connector_core_filter_consent_html() のテスト（対象の限定）.
 	 *
 	 * @return void
 	 */
 	public function test_vk_ai_connector_core_filter_consent_html() {
 		$filter = array( OauthConsentText::class, 'vk_ai_connector_core_filter_consent_html' );
-		$this->assertFalse( has_filter( 'esc_html', $filter ), '許可画面の文を引くまでは登録しない' );
 
+		// 許可画面の外で同じ訳を引いて出力しても、HTML にならない.
 		$paragraph  = __( self::ORIGINAL, 'mcp-oauth' );
+		$expected   = htmlspecialchars( $paragraph, ENT_QUOTES, 'UTF-8' );
 		$test_cases = array(
 			array(
-				'test_condition_name' => '無関係な文字列 => そのまま',
-				'text'                => '100% <b>',
-				'expected'            => '100% &lt;b&gt;',
+				'test_condition_name' => '訳を引いてから esc_html() => 1 段落の文',
+				'actual'              => esc_html( $paragraph ),
 			),
 			array(
-				'test_condition_name' => '説明文を含むが完全には一致しない文字列 => そのまま',
-				'text'                => $paragraph . ' ',
-				'expected'            => htmlspecialchars( $paragraph . ' ', ENT_QUOTES, 'UTF-8' ),
+				'test_condition_name' => '画面ファイル以外から esc_html__() => 1 段落の文',
+				'actual'              => esc_html__( self::ORIGINAL, 'mcp-oauth' ),
 			),
 		);
 		foreach ( $test_cases as $case ) {
-			$this->assertSame( $case['expected'], esc_html( $case['text'] ), $case['test_condition_name'] );
+			$this->assertSame( $expected, $case['actual'], $case['test_condition_name'] );
+			$this->assertFalse( has_filter( 'esc_html', $filter ), $case['test_condition_name'] . ': 登録しない' );
 		}
 
-		$this->assertStringContainsString( '<section', esc_html( $paragraph ), '説明文と一致すれば HTML' );
+		// 内容は同じでも、ライブラリ以外の場所の画面ファイルは対象にしない.
+		$html = $this->render_copied_screen();
+		$this->assert_form_usable( $html, '写しの画面ファイル' );
+		$this->assertSame( array(), $this->texts( $html, '//section' ), '写しの画面ファイルは 1 段落' );
+		$this->assertFalse( has_filter( 'esc_html', $filter ), '写しの画面ファイルでは登録しない' );
+
+		// 翻訳の途中で別のフィルターが esc_html() を呼んでも、説明文は差し替える.
+		$other = static function ( $translation, $text ) {
+			if ( self::ORIGINAL === $text ) {
+				esc_html( 'other' );
+				esc_html__( 'other', 'default' );
+			}
+			return $translation;
+		};
+		add_filter( 'gettext', $other, 20, 2 );
+		$html = $this->render_screen();
+		remove_filter( 'gettext', $other, 20 );
+		$this->assert_form_usable( $html, '別の出力が挟まる' );
+		$this->assertNotEmpty( $this->texts( $html, '//section' ), '別の出力が挟まっても HTML' );
 		$this->assertFalse( has_filter( 'esc_html', $filter ), '差し替えた後は外す' );
-		$this->assertStringNotContainsString( '<section', esc_html( $paragraph ), '2 回目は差し替えない' );
+
+		// 後続のフィルターが文言を変えた場合は差し替えず、登録も残さない.
+		$append = static function ( $translation, $text ) {
+			return self::ORIGINAL === $text ? $translation . ' (appended)' : $translation;
+		};
+		add_filter( 'gettext', $append, 20, 2 );
+		$html = $this->render_screen();
+		remove_filter( 'gettext', $append, 20 );
+		$this->assert_form_usable( $html, '文言が変わる' );
+		$this->assertSame( array(), $this->texts( $html, '//section' ), '文言が変われば 1 段落' );
+		$this->assertStringContainsString( '(appended)', $html, '後続のフィルターの文言を表示' );
+		$this->assertFalse( has_filter( 'esc_html', $filter ), '一致しなくても外す' );
+	}
+
+	/**
+	 * 翻訳文に % があるときや書式が壊れているときも、説明と許可・拒否が出ることを確かめる.
+	 *
+	 * @return void
+	 */
+	public function test_vk_ai_connector_core_get_consent_content_broken_translation() {
+		$this->register_items(
+			array(
+				'consent-test/price' => array(
+					'group'          => 'price',
+					'group_label'    => 'Prices',
+					'label'          => 'Rewrite prices',
+					'note'           => '',
+					'default_denied' => true,
+				),
+			)
+		);
+
+		// すべての訳の末尾に足す文字列.
+		$suffixes = array(
+			'文字としての % がある' => ' 100%',
+			'%% がある'       => ' 100%%',
+			'指定子が不正'       => ' %9$s %y %',
+			'差し込みが引数より多い'  => ' %s %s %s %s %4$s',
+			'幅の指定が極端に大きい'  => ' %99999999999s',
+		);
+		// 任せ方で、画面に出る文が変わる.
+		$settings = array(
+			'すべて任せる'        => array( 'all', array() ),
+			'同期パターンの書き換えだけ' => array( 'select', array( 'update_pattern' ) ),
+		);
+
+		foreach ( $suffixes as $suffix_name => $suffix ) {
+			$append = static function ( $translation ) use ( $suffix ) {
+				$domain = func_get_arg( func_num_args() - 1 );
+				return 'vk-ai-connector-core' === $domain ? $translation . $suffix : $translation;
+			};
+			add_filter( 'gettext', $append, 20, 3 );
+			add_filter( 'gettext_with_context', $append, 20, 4 );
+			$this->set_items( null );
+
+			foreach ( $settings as $setting_name => $setting ) {
+				AiPermissions::save( get_current_user_id(), $setting[0], $setting[1] );
+				foreach ( array( false, true ) as $fails ) {
+					$name  = $suffix_name . ' / ' . $setting_name . ( $fails ? ' / 1 段落' : ' / HTML' );
+					$break = static function ( $translation, $text ) use ( $fails ) {
+						if ( $fails && 'What it can do' === $text ) {
+							throw new RuntimeException( 'broken' );
+						}
+						return $translation;
+					};
+					add_filter( 'gettext', $break, 30, 2 );
+					$html = $this->render_screen( 'Claude Code', null, 'Example Inc.' );
+					remove_filter( 'gettext', $break, 30 );
+
+					$this->assert_form_usable( $html, $name );
+					$this->assertSame( $fails, array() === $this->texts( $html, '//section' ), $name . ': 表示の形' );
+					$this->assertContains( 'Claude Code', $this->texts( $html, '//p//strong' ), $name . ': 説明' );
+					$this->assertStringContainsString( 'Example Inc.', $this->texts( $html, '//div[@class="verified-badge"]' )[0], $name . ': 提供元' );
+				}
+			}
+			remove_filter( 'gettext', $append, 20 );
+			remove_filter( 'gettext_with_context', $append, 20 );
+		}
+
+		// 日本語の訳でも同じ.
+		$this->use_japanese();
+		$append = static function ( $translation, $text, $domain ) {
+			return 'vk-ai-connector-core' === $domain ? $translation . '%' : $translation;
+		};
+		add_filter( 'gettext', $append, 20, 3 );
+		$this->set_items( null );
+		$html = $this->render_screen();
+		$this->assert_form_usable( $html, '日本語の訳に % がある' );
+		$this->assertNotEmpty( $this->texts( $html, '//section' ), '日本語の訳に % がある: HTML' );
+	}
+
+	/**
+	 * 関数 OauthConsentText::vk_ai_connector_core_keep_placeholders() のテスト.
+	 *
+	 * @return void
+	 */
+	public function test_vk_ai_connector_core_keep_placeholders() {
+		$test_cases = array(
+			array(
+				'test_condition_name' => '許可した差し込み先 => そのまま',
+				'format'              => '%1$s to %2$s',
+				'expected'            => '%1$s to %2$s',
+			),
+			array(
+				'test_condition_name' => '%% と単独の % => %%',
+				'format'              => '100%% 50% %',
+				'expected'            => '100%% 50%% %%',
+			),
+			array(
+				'test_condition_name' => '許可していない指定子 => 文字',
+				'format'              => '%s %3$s %d %',
+				'expected'            => '%%s %%3$s %%d %%',
+			),
+			array(
+				'test_condition_name' => '%% の直後の文字列 => 差し込み先にしない',
+				'format'              => '%%1$s',
+				'expected'            => '%%1$s',
+			),
+		);
+		foreach ( $test_cases as $case ) {
+			$actual = OauthConsentText::vk_ai_connector_core_keep_placeholders(
+				$case['format'],
+				array(
+					'%1$s' => '%1$s',
+					'%2$s' => '%2$s',
+				)
+			);
+			$this->assertSame( $case['expected'], $actual, $case['test_condition_name'] );
+		}
+	}
+
+	/**
+	 * 関数 OauthConsentText::vk_ai_connector_core_fill_placeholder() のテスト.
+	 *
+	 * @return void
+	 */
+	public function test_vk_ai_connector_core_fill_placeholder() {
+		$test_cases = array(
+			array(
+				'test_condition_name' => '%s => 値',
+				'format'              => 'A %s B',
+				'value'               => 'x',
+				'expected'            => 'A x B',
+			),
+			array(
+				'test_condition_name' => '%1$s と %% => 値と %',
+				'format'              => '100%% %1$s',
+				'value'               => 'x',
+				'expected'            => '100% x',
+			),
+			array(
+				'test_condition_name' => '値の中の % => 解釈しない',
+				'format'              => '%s %9$s %',
+				'value'               => '%s %% %',
+				'expected'            => '%s %% % %9$s %',
+			),
+		);
+		foreach ( $test_cases as $case ) {
+			$this->assertSame( $case['expected'], OauthConsentText::vk_ai_connector_core_fill_placeholder( $case['format'], $case['value'] ), $case['test_condition_name'] );
+		}
 	}
 
 	/**
@@ -440,20 +640,11 @@ class OauthConsentTest extends WP_UnitTestCase {
 	 * @return void
 	 */
 	public function test_vk_ai_connector_core_filter_consent_html_fallback() {
-		// 画面ファイルの原文を 1 語変えた写しを用意する.
-		$directory = trailingslashit( get_temp_dir() ) . uniqid( 'consent-', true ) . '/';
-		wp_mkdir_p( $directory );
-		$template = file_get_contents( dirname( __DIR__ ) . '/vendor/wp-media/mcp-oauth/inc/Views/templates/consent-screen.php' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- 同梱ファイルを読むだけ.
-		$changed  = str_replace( 'is requesting access', 'requests access', $template );
-		$this->assertNotSame( $template, $changed, '原文を変えられている' );
-		file_put_contents( $directory . 'consent-screen.php', $changed ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- テスト用の一時ファイル.
-
-		$html = $this->render_screen( 'Claude Code', $directory );
+		// 画面ファイルの原文を 1 語変えた写しを描画する.
+		$html = $this->render_copied_screen( 'is requesting access', 'requests access' );
 		$this->assert_form_usable( $html, '原文が違う' );
 		$this->assertStringContainsString( 'requests access to the MCP tools', $html, '原文が違えばライブラリ本来の文' );
 		$this->assertSame( array(), $this->texts( $html, '//section' ), '原文が違えば差し替えない' );
-		wp_delete_file( $directory . 'consent-screen.php' );
-		rmdir( $directory ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- テスト用の一時ディレクトリ.
 
 		// HTML の組み立てだけで使う文言で例外を起こす.
 		$break = static function ( $translation, $text ) {
@@ -468,20 +659,5 @@ class OauthConsentTest extends WP_UnitTestCase {
 		$this->assert_form_usable( $html, '組み立て失敗' );
 		$this->assertSame( array(), $this->texts( $html, '//section' ), '組み立て失敗なら 1 段落' );
 		$this->assertStringContainsString( 'can do the following, within the permissions of your user. Read posts and patterns', str_replace( array( '&quot;', "\n" ), array( '"', ' ' ), $html ), '1 段落にも重複した前置きが無い' );
-
-		// 書式が壊れている場合は、エスケープ済みの文をそのまま返す.
-		$property = new ReflectionProperty( OauthConsentText::class, 'consent' );
-		$property->setAccessible( true );
-		$content         = OauthConsentText::vk_ai_connector_core_get_consent_content();
-		$content['lead'] = '%9$s';
-		$property->setValue(
-			null,
-			array(
-				'content' => $content,
-				'text'    => 'target',
-			)
-		);
-		$this->assertSame( 'safe', OauthConsentText::vk_ai_connector_core_filter_consent_html( 'safe', 'target' ), '書式が壊れていれば元の文' );
-		$this->assertStringContainsString( '%9$s', OauthConsentMarkup::vk_ai_connector_core_render( $content ), '壊れた書式を作れている' );
 	}
 }

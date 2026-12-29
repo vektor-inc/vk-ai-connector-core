@@ -82,7 +82,7 @@ class OauthConsentMarkup {
 			array( self::escape( $content['profile'] ), self::escape( __( '(opens in a new tab)', 'vk-ai-connector-core' ) ) )
 		);
 		$link .= '</a>';
-		$body  = '<p>' . str_replace( '{profile}', $link, self::escape( sprintf( $content['later'], '{profile}' ) ) ) . '</p>';
+		$body  = '<p>' . str_replace( '{profile}', $link, self::escape( OauthConsentText::vk_ai_connector_core_fill_placeholder( $content['later'], '{profile}' ) ) ) . '</p>';
 		$html .= self::section( __( 'To change this later', 'vk-ai-connector-core' ), $body );
 
 		return $html . '<p class="consent-end">';

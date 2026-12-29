@@ -65,6 +65,76 @@ class OauthConsentText {
 	}
 
 	/**
+	 * 翻訳した書式のうち、指定した差し込み先と %% だけを残し、ほかの % は文字として扱う.
+	 *
+	 * 翻訳の書式が壊れていると、printf が例外を出して許可画面が途中で止まるため、書式として使う前に通す.
+	 *
+	 * @param string   $format       翻訳した書式.
+	 * @param string[] $placeholders 残す差し込み先と、置き換え後の書き方の組.
+	 * @return string printf に渡せる書式.
+	 * @internal
+	 */
+	public static function vk_ai_connector_core_keep_placeholders( $format, $placeholders ) {
+		// strtr は長い並びから一致させるため、単独の % は最後に扱われる.
+		return strtr(
+			$format,
+			$placeholders + array(
+				'%%' => '%%',
+				'%'  => '%%',
+			)
+		);
+	}
+
+	/**
+	 * 翻訳した文の差し込み先（%s と %1$s）を、値に置き換える.
+	 *
+	 * 翻訳の書式が壊れていると例外が出るため、sprintf は使わない。置き換えた値の中の % は解釈しない.
+	 *
+	 * @param string $format 翻訳した文.
+	 * @param string $value  差し込む値.
+	 * @return string 値を差し込んだ文.
+	 * @internal
+	 */
+	public static function vk_ai_connector_core_fill_placeholder( $format, $value ) {
+		return strtr(
+			$format,
+			array(
+				'%%'   => '%',
+				'%1$s' => $value,
+				'%s'   => $value,
+			)
+		);
+	}
+
+	/**
+	 * いま実行中の翻訳やエスケープが、ライブラリの許可画面からの esc_html__() のものかを調べる.
+	 *
+	 * 画面ファイルの場所は、実際に読み込まれたライブラリから求める（別のプラグインに同梱された版が使われることがあるため）.
+	 *
+	 * @param string $function_name esc_html__() の中で呼ばれる関数名（translate か esc_html）.
+	 * @return bool 許可画面の画面ファイルが直接呼んだ esc_html__() の中なら true。判定できなければ false.
+	 */
+	private static function vk_ai_connector_core_is_called_from_consent_screen( $function_name ) {
+		if ( ! class_exists( \WPMedia\MCP\OAuth\Views\Render::class ) ) {
+			return false;
+		}
+		$library  = new \ReflectionClass( \WPMedia\MCP\OAuth\Views\Render::class );
+		$template = wp_normalize_path( dirname( $library->getFileName() ) . '/templates/consent-screen.php' );
+
+		// いちばん内側の $function_name の呼び出し元が、画面ファイルから呼ばれた esc_html__() かを確かめる.
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- 呼び出し元の確認にだけ使う.
+		$frames = debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS, 10 );
+		foreach ( $frames as $index => $frame ) {
+			if ( $function_name !== $frame['function'] || isset( $frame['class'] ) ) {
+				continue;
+			}
+			$caller = $frames[ $index + 1 ] ?? array();
+			return 'esc_html__' === ( $caller['function'] ?? '' ) && wp_normalize_path( $caller['file'] ?? '' ) === $template;
+		}
+		return false;
+	}
+
+	/**
 	 * 許可画面の説明文を 1 段落で返す.
 	 *
 	 * 許可を求めている AI の名前（%1$s）とサイトの名前（%2$s）を差し込む書式として返す.
@@ -126,7 +196,7 @@ class OauthConsentText {
 					$entry['note'] = __( 'Rewriting a synced pattern immediately changes every page that uses it.', 'vk-ai-connector-core' );
 				} else {
 					/* translators: %s: label of the permission to rewrite published posts. */
-					$entry['note'] = sprintf( __( 'Published synced patterns cannot be rewritten until "%s" is also entrusted.', 'vk-ai-connector-core' ), $items['live']['label'] );
+					$entry['note'] = self::vk_ai_connector_core_fill_placeholder( __( 'Published synced patterns cannot be rewritten until "%s" is also entrusted.', 'vk-ai-connector-core' ), $items['live']['label'] );
 				}
 			} elseif ( 'delete_widget' === $key ) {
 				$entry['note'] = __( 'Widgets removed by the AI are kept in Inactive Widgets and can be restored.', 'vk-ai-connector-core' );
@@ -167,11 +237,20 @@ class OauthConsentText {
 		}
 
 		return array(
-			/* translators: 1: AI name, 2: site name. */
-			'request'      => __( '%1$s is asking to connect to %2$s on your behalf.', 'vk-ai-connector-core' ),
+			'request'      => self::vk_ai_connector_core_keep_placeholders(
+				/* translators: 1: AI name, 2: site name. */
+				__( '%1$s is asking to connect to %2$s on your behalf.', 'vk-ai-connector-core' ),
+				array(
+					'%1$s' => '%1$s',
+					'%2$s' => '%2$s',
+				)
+			),
 			'deny_hint'    => __( 'If you do not recognize this request, choose "Deny".', 'vk-ai-connector-core' ),
-			/* translators: %1$s: AI name. */
-			'lead'         => __( 'If you choose "Allow", %1$s can do the following, within the permissions of your user.', 'vk-ai-connector-core' ),
+			'lead'         => self::vk_ai_connector_core_keep_placeholders(
+				/* translators: %1$s: AI name. */
+				__( 'If you choose "Allow", %1$s can do the following, within the permissions of your user.', 'vk-ai-connector-core' ),
+				array( '%1$s' => '%1$s' )
+			),
 			'read'         => __( 'Read posts and patterns (including drafts) and site information', 'vk-ai-connector-core' ),
 			'allowed'      => $allowed,
 			'future'       => 'all' === $settings['mode'] ? __( 'Future AI operations will also be allowed.', 'vk-ai-connector-core' ) : '',
@@ -196,7 +275,7 @@ class OauthConsentText {
 		// できること.
 		$allowed = array_merge( array( $content['read'] ), array_column( $content['allowed'], 'label' ) );
 		/* translators: %s: localized list of allowed operations. */
-		$sentences = array( sprintf( _x( '%s.', 'list of allowed operations', 'vk-ai-connector-core' ), implode( $separator, $allowed ) ) );
+		$sentences = array( self::vk_ai_connector_core_fill_placeholder( _x( '%s.', 'list of allowed operations', 'vk-ai-connector-core' ), implode( $separator, $allowed ) ) );
 		if ( '' !== $content['future'] ) {
 			$sentences[] = $content['future'];
 		}
@@ -219,17 +298,17 @@ class OauthConsentText {
 		}
 		if ( $denied ) {
 			/* translators: %s: localized list of operations not entrusted. */
-			$sentences[] = sprintf( __( 'The following operations are not entrusted: %s.', 'vk-ai-connector-core' ), implode( $separator, $denied ) );
+			$sentences[] = self::vk_ai_connector_core_fill_placeholder( __( 'The following operations are not entrusted: %s.', 'vk-ai-connector-core' ), implode( $separator, $denied ) );
 		}
 		if ( $explicit ) {
 			/* translators: %s: operations requiring explicit permission. */
-			$sentences[] = sprintf( __( 'The following operations remain unavailable until enabled under AI Connections on your profile: %s.', 'vk-ai-connector-core' ), implode( $separator, $explicit ) );
+			$sentences[] = self::vk_ai_connector_core_fill_placeholder( __( 'The following operations remain unavailable until enabled under AI Connections on your profile: %s.', 'vk-ai-connector-core' ), implode( $separator, $explicit ) );
 		}
 
 		// できないこと、元に戻せない操作、あとから変えるとき.
 		$sentences[] = $content['cannot'];
 		$sentences   = array_merge( $sentences, array_column( $content['irreversible'], 'sentence' ) );
-		$sentences[] = sprintf( $content['later'], $content['profile'] );
+		$sentences[] = self::vk_ai_connector_core_fill_placeholder( $content['later'], $content['profile'] );
 
 		// 全体が書式として使われるため、差し込み先を持つ 2 文以外の % は文字として扱う.
 		$escape = static function ( $sentence ) {
@@ -248,27 +327,30 @@ class OauthConsentText {
 	/**
 	 * 許可画面の説明文がエスケープされる 1 回だけ、見出しと箇条書きのある HTML に差し替える.
 	 *
-	 * ライブラリの画面は説明文を esc_html() に通して出力するため、そのフィルターで差し替える.
-	 * このプラグインの説明文と完全に一致しない文字列には手を加えない.
+	 * ライブラリの画面は説明文を esc_html__() で出力するため、その中の esc_html() のフィルターで差し替える.
+	 * 対象は許可画面の説明文の出力だけで、このプラグインの説明文と完全に一致しない文字列には手を加えない.
 	 *
 	 * @param string $safe_text エスケープ済みの文字列.
 	 * @param string $text      エスケープ前の文字列.
-	 * @return string 説明文なら HTML の書式。それ以外と、組み立てに失敗したときは $safe_text のまま.
+	 * @return string 許可画面の説明文なら HTML の書式。それ以外と、組み立てに失敗したときは $safe_text のまま.
 	 * @internal
 	 */
 	public static function vk_ai_connector_core_filter_consent_html( $safe_text, $text ) {
-		if ( null === self::$consent || $text !== self::$consent['text'] ) {
+		if ( null === self::$consent || ! self::vk_ai_connector_core_is_called_from_consent_screen( 'esc_html' ) ) {
 			return $safe_text;
 		}
 
-		// 組み立て中の esc_html() と、以後の出力に影響しないように、先にフィルターを外す.
-		$content       = self::$consent['content'];
+		// 説明文の出力は 1 回なので、一致してもしなくても外す。組み立て中の esc_html() に影響しないように、先に外す.
+		$consent       = self::$consent;
 		self::$consent = null;
 		remove_filter( 'esc_html', array( self::class, 'vk_ai_connector_core_filter_consent_html' ), 10 );
+		if ( $text !== $consent['text'] ) {
+			return $safe_text;
+		}
 
 		// ライブラリは返り値を printf の書式に使うため、壊れた書式で画面が止まらないように先に試す.
 		try {
-			$html = OauthConsentMarkup::vk_ai_connector_core_render( $content );
+			$html = OauthConsentMarkup::vk_ai_connector_core_render( $consent['content'] );
 			if ( false === sprintf( $html, '', '', '' ) ) {
 				return $safe_text;
 			}
@@ -298,21 +380,32 @@ class OauthConsentText {
 
 		switch ( $text ) {
 			case '%1$s is requesting access to the MCP tools of %2$s on your behalf. If you approve this request, an application password (%3$s) will be created for your user and securely shared with %1$s. %1$s will then inherit your user\'s permissions on this website. You can revoke this access at any time by revoking the application password.':
-				// 画面はこの直後にこの文をエスケープするので、そのときに HTML へ差し替える.
-				$content       = self::vk_ai_connector_core_get_consent_content();
-				self::$consent = array(
-					'content' => $content,
-					'text'    => self::vk_ai_connector_core_format_paragraph( $content ),
-				);
-				add_filter( 'esc_html', array( self::class, 'vk_ai_connector_core_filter_consent_html' ), 10, 2 );
-				return self::$consent['text'];
+				$content   = self::vk_ai_connector_core_get_consent_content();
+				$paragraph = self::vk_ai_connector_core_format_paragraph( $content );
+
+				// 許可画面はこの直後にこの文をエスケープするので、そのときに HTML へ差し替える.
+				if ( self::vk_ai_connector_core_is_called_from_consent_screen( 'translate' ) ) {
+					self::$consent = array(
+						'content' => $content,
+						'text'    => $paragraph,
+					);
+					add_filter( 'esc_html', array( self::class, 'vk_ai_connector_core_filter_consent_html' ), 10, 2 );
+				}
+				return $paragraph;
 			case 'Authorize Access':
 				return __( 'Authorize Access', 'vk-ai-connector-core' );
 			case 'Authorize access to your site?':
 				return __( 'Allow this AI to connect to your site?', 'vk-ai-connector-core' );
 			case 'Verified publisher: %s':
-				/* translators: %s: publisher name */
-				return __( 'Verified publisher: %s', 'vk-ai-connector-core' );
+				// 画面は printf の書式に使い、値は 1 つだけなので、番号付きの差し込み先にそろえる.
+				return self::vk_ai_connector_core_keep_placeholders(
+					/* translators: %s: publisher name */
+					__( 'Verified publisher: %s', 'vk-ai-connector-core' ),
+					array(
+						'%s'   => '%1$s',
+						'%1$s' => '%1$s',
+					)
+				);
 			case 'Allow':
 				return __( 'Allow', 'vk-ai-connector-core' );
 			case 'Deny':
