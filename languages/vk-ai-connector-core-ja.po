@@ -484,9 +484,6 @@ msgstr "このユーザーがつないでいる AI はありません。"
 msgid "To connect an AI, ask the administrator for connection instructions."
 msgstr "AI をつなぐには、管理者に接続の案内をたずねてください。"
 
-msgid "You can disconnect it at any time from \"AI Connections\" on your profile screen."
-msgstr "接続は、プロフィール画面の「AI との接続」から、いつでも切れます。"
-
 msgid "You are not allowed to access this page."
 msgstr "この画面を表示する権限がありません。"
 
@@ -583,9 +580,6 @@ msgstr "このサイトの設定により、次のことは任されていませ
 msgid "It cannot delete anything permanently."
 msgstr "完全に削除することはできません。"
 
-msgid "You can review allowed operations under \"AI Connections\" on your profile screen."
-msgstr "任せる操作は、プロフィール画面の「AI との接続」で確かめられます。"
-
 msgid "AI can only perform operations allowed by this user’s role (%1$s) and enabled here. Press “%2$s” to apply the change to all connected AI immediately."
 msgstr "AI ができるのは、このユーザーの権限グループ（%1$s）でできることのうち、ここで任せた操作です。「%2$s」を押すと、つないである AI にすぐ反映されます。"
 
@@ -609,12 +603,6 @@ msgstr "任せるには、ユーザー本人がプロフィール画面で、ま
 
 msgid "User: %1$s Administrator: %2$s"
 msgstr "本人: %1$s 管理者: %2$s"
-
-msgid "The following operations are allowed: %s."
-msgstr "次のことができます。%s。"
-
-msgid "This site does not allow the following operations: %s."
-msgstr "このサイトの設定により、次のことは任されていません。%s。"
 
 msgid ", "
 msgstr "、"
@@ -1292,3 +1280,43 @@ msgstr "WordPress が新しいウィジェットの本文を保存しません�
 
 msgid "WordPress did not save the new content, so the widget was not changed."
 msgstr "WordPress が新しい本文を保存しなかったため、ウィジェットは変更していません。"
+
+msgid "Reading"
+msgstr "読み取り"
+
+msgid "What it can do"
+msgstr "できること"
+
+msgid "Operations not entrusted"
+msgstr "任せていない操作"
+
+msgid "What it cannot do"
+msgstr "できないこと"
+
+msgid "Operations that cannot be undone"
+msgstr "元に戻せない操作"
+
+msgid "To change this later"
+msgstr "あとから変えるとき"
+
+msgid "There is no revision history, so the previous content is not kept."
+msgstr "編集履歴が無いため、書き換える前の内容は残りません。"
+
+msgid "Notes on operations added by other plugins are shown under each operation in \"What it can do\"."
+msgstr "ほかのプラグインが追加した操作の注意は、「できること」の各操作の下に書いています。"
+
+msgid "You can change the entrusted operations or disconnect at any time under %s."
+msgstr "任せる操作の変更と接続の解除は、%sで、いつでもできます。"
+
+msgid "\"AI Connections\" on your profile screen"
+msgstr "プロフィール画面の「AI との接続」"
+
+msgid "(opens in a new tab)"
+msgstr "（新しいタブで開きます）"
+
+msgid "The following operations are not entrusted: %s."
+msgstr "次のことは任されていません。%s。"
+
+msgctxt "list of allowed operations"
+msgid "%s."
+msgstr "%s。"

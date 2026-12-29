@@ -17,6 +17,13 @@ namespace VektorInc\AiConnectorCore\OAuth;
  */
 class OauthConsentText {
 	/**
+	 * これから HTML に差し替える説明文。content は内容、text は 1 段落の文.
+	 *
+	 * @var array|null
+	 */
+	private static $consent;
+
+	/**
 	 * このプラグインの翻訳ファイルを読み込む.
 	 *
 	 * @return bool 翻訳ファイルを読み込めたら true。英語のままなら false.
@@ -58,81 +65,220 @@ class OauthConsentText {
 	}
 
 	/**
-	 * 許可画面の説明文を返す.
+	 * 許可画面の説明文を 1 段落で返す.
 	 *
-	 * 許可を求めている AI の名前（%1$s）とサイトの名前（%2$s）を差し込む書式として返す。
-	 * 専門用語を使わず、できることと、公開中の記事にも及ぶことを伝える.
+	 * 許可を求めている AI の名前（%1$s）とサイトの名前（%2$s）を差し込む書式として返す.
+	 * 見出しと箇条書きの画面（vk_ai_connector_core_filter_consent_html）を組み立てられないときも、この文が表示される.
 	 *
 	 * @return string 許可画面の説明文の書式.
 	 * @internal
 	 */
 	public static function vk_ai_connector_core_get_consent_text() {
-		$allowed  = array( __( 'Read posts and patterns (including drafts) and site information', 'vk-ai-connector-core' ) );
-		$denied   = array();
-		$explicit = array();
-		$settings = \VektorInc\AiConnectorCore\Permissions\AiPermissions::get( get_current_user_id() );
-		foreach ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::items() as $key => $item ) {
+		return self::vk_ai_connector_core_format_paragraph( self::vk_ai_connector_core_get_consent_content() );
+	}
+
+	/**
+	 * 許可画面に出す内容を、表示の形を決めずに組み立てる.
+	 *
+	 * 文と項目名はエスケープしていない。request と lead は、AI の名前などを差し込む書式.
+	 *
+	 * @return array 許可画面の内容.
+	 * @internal
+	 */
+	public static function vk_ai_connector_core_get_consent_content() {
+		$user_id  = get_current_user_id();
+		$settings = \VektorInc\AiConnectorCore\Permissions\AiPermissions::get( $user_id );
+		$items    = \VektorInc\AiConnectorCore\Permissions\AiPermissions::items();
+
+		// 操作項目を、任せているものと任せていないものに分ける.
+		$allowed = array();
+		$denied  = array();
+		foreach ( $items as $key => $item ) {
+			$entry = array(
+				'key'         => $key,
+				'group'       => $item['group'],
+				'group_label' => $item['group_label'],
+				'label'       => $item['label'],
+				'note'        => '',
+				// 他のプラグインの項目のキーは、必ず「/」を含む.
+				'external'    => false !== strpos( $key, '/' ),
+			);
 			// 許可画面では、分類の見出しがなくても対象が分かる文言にする.
-			$label = $item['label'];
 			if ( 'term_write' === $key ) {
-				$label = __( 'Create or edit terms such as categories and tags', 'vk-ai-connector-core' );
+				$entry['label'] = __( 'Create or edit terms such as categories and tags', 'vk-ai-connector-core' );
 			} elseif ( 'term_delete' === $key ) {
-				$label = __( 'Delete terms such as categories and tags', 'vk-ai-connector-core' );
+				$entry['label'] = __( 'Delete terms such as categories and tags', 'vk-ai-connector-core' );
 			} elseif ( 'update_pattern' === $key ) {
-				$label = __( 'Rewrite patterns (reusable groups of blocks used on multiple pages)', 'vk-ai-connector-core' );
+				$entry['label'] = __( 'Rewrite patterns (reusable groups of blocks used on multiple pages)', 'vk-ai-connector-core' );
 			}
-			if ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), $key ) ) {
-				$allowed[] = $label;
-			} elseif ( 'all' === $settings['mode'] && $item['default_denied'] ) {
-				$explicit[] = $label;
-			} else {
-				$denied[] = $label;
+
+			if ( ! \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( $user_id, $key ) ) {
+				$entry['explicit'] = 'all' === $settings['mode'] && $item['default_denied'];
+				$denied[]          = $entry;
+				continue;
+			}
+
+			// 項目の下に出す補足を決める。同期パターンの注意は、公開中の記事の書き換えも任せているかで出し分ける.
+			if ( $entry['external'] ) {
+				$entry['note'] = $item['note'];
+			} elseif ( 'update_pattern' === $key ) {
+				if ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( $user_id, 'live' ) ) {
+					$entry['note'] = __( 'Rewriting a synced pattern immediately changes every page that uses it.', 'vk-ai-connector-core' );
+				} else {
+					/* translators: %s: label of the permission to rewrite published posts. */
+					$entry['note'] = sprintf( __( 'Published synced patterns cannot be rewritten until "%s" is also entrusted.', 'vk-ai-connector-core' ), $items['live']['label'] );
+				}
+			} elseif ( 'delete_widget' === $key ) {
+				$entry['note'] = __( 'Widgets removed by the AI are kept in Inactive Widgets and can be restored.', 'vk-ai-connector-core' );
+			}
+			$allowed[] = $entry;
+		}
+
+		// 元に戻せない操作は、任せているものだけを並べる.
+		$labels       = array_column( $allowed, 'label', 'key' );
+		$irreversible = array();
+		if ( isset( $labels['term_delete'] ) ) {
+			$irreversible[] = array(
+				'label'    => $labels['term_delete'],
+				'note'     => '',
+				'sentence' => __( 'Deleting terms such as categories and tags cannot be undone.', 'vk-ai-connector-core' ),
+			);
+		}
+		$reset_labels = array_intersect_key(
+			$labels,
+			array(
+				'reset_template'      => true,
+				'reset_template_part' => true,
+			)
+		);
+		if ( $reset_labels ) {
+			$irreversible[] = array(
+				'label'    => implode( __( ', ', 'vk-ai-connector-core' ), $reset_labels ),
+				'note'     => __( 'Customizations and revision history are deleted and the theme file content is restored.', 'vk-ai-connector-core' ),
+				'sentence' => __( 'Resetting templates or template parts permanently deletes customizations and revision history and cannot be undone.', 'vk-ai-connector-core' ),
+			);
+		}
+		if ( isset( $labels['update_block_widget'] ) ) {
+			$irreversible[] = array(
+				'label'    => $labels['update_block_widget'],
+				'note'     => __( 'There is no revision history, so the previous content is not kept.', 'vk-ai-connector-core' ),
+				'sentence' => __( 'Rewriting block widgets cannot be undone.', 'vk-ai-connector-core' ),
+			);
+		}
+
+		return array(
+			/* translators: 1: AI name, 2: site name. */
+			'request'      => __( '%1$s is asking to connect to %2$s on your behalf.', 'vk-ai-connector-core' ),
+			'deny_hint'    => __( 'If you do not recognize this request, choose "Deny".', 'vk-ai-connector-core' ),
+			/* translators: %1$s: AI name. */
+			'lead'         => __( 'If you choose "Allow", %1$s can do the following, within the permissions of your user.', 'vk-ai-connector-core' ),
+			'read'         => __( 'Read posts and patterns (including drafts) and site information', 'vk-ai-connector-core' ),
+			'allowed'      => $allowed,
+			'future'       => 'all' === $settings['mode'] ? __( 'Future AI operations will also be allowed.', 'vk-ai-connector-core' ) : '',
+			'denied'       => $denied,
+			'cannot'       => __( 'It cannot permanently delete posts or images.', 'vk-ai-connector-core' ),
+			'irreversible' => $irreversible,
+			/* translators: %s: name of the "AI Connections" section of the profile screen. */
+			'later'        => __( 'You can change the entrusted operations or disconnect at any time under %s.', 'vk-ai-connector-core' ),
+			'profile'      => __( '"AI Connections" on your profile screen', 'vk-ai-connector-core' ),
+		);
+	}
+
+	/**
+	 * 許可画面の内容を、1 段落の書式にする.
+	 *
+	 * @param array $content vk_ai_connector_core_get_consent_content() の返り値.
+	 * @return string 許可画面の説明文の書式.
+	 */
+	private static function vk_ai_connector_core_format_paragraph( $content ) {
+		$separator = __( ', ', 'vk-ai-connector-core' );
+
+		// できること.
+		$allowed = array_merge( array( $content['read'] ), array_column( $content['allowed'], 'label' ) );
+		/* translators: %s: localized list of allowed operations. */
+		$sentences = array( sprintf( _x( '%s.', 'list of allowed operations', 'vk-ai-connector-core' ), implode( $separator, $allowed ) ) );
+		if ( '' !== $content['future'] ) {
+			$sentences[] = $content['future'];
+		}
+		// 他のプラグインの補足は、文の終わり方がそろわないため 1 段落には入れない.
+		foreach ( $content['allowed'] as $item ) {
+			if ( ! $item['external'] && '' !== $item['note'] ) {
+				$sentences[] = $item['note'];
 			}
 		}
-		$sentences = array(
-			/* translators: 1: AI name, 2: site name. */
-			__( '%1$s is asking to connect to %2$s on your behalf.', 'vk-ai-connector-core' ),
-			/* translators: %1$s: AI name. */
-			__( 'If you choose "Allow", %1$s can do the following, within the permissions of your user.', 'vk-ai-connector-core' ),
-			/* translators: %s: localized list of allowed operations. */
-			str_replace( '%', '%%', sprintf( __( 'The following operations are allowed: %s.', 'vk-ai-connector-core' ), implode( __( ', ', 'vk-ai-connector-core' ), $allowed ) ) ),
-		);
+
+		// 任せていない操作.
+		$denied   = array();
+		$explicit = array();
+		foreach ( $content['denied'] as $item ) {
+			if ( $item['explicit'] ) {
+				$explicit[] = $item['label'];
+			} else {
+				$denied[] = $item['label'];
+			}
+		}
 		if ( $denied ) {
-			/* translators: %s: localized list of unavailable operations. */
-			$sentences[] = str_replace( '%', '%%', sprintf( __( 'This site does not allow the following operations: %s.', 'vk-ai-connector-core' ), implode( __( ', ', 'vk-ai-connector-core' ), $denied ) ) );
+			/* translators: %s: localized list of operations not entrusted. */
+			$sentences[] = sprintf( __( 'The following operations are not entrusted: %s.', 'vk-ai-connector-core' ), implode( $separator, $denied ) );
 		}
 		if ( $explicit ) {
 			/* translators: %s: operations requiring explicit permission. */
-			$sentences[] = str_replace( '%', '%%', sprintf( __( 'The following operations remain unavailable until enabled under AI Connections on your profile: %s.', 'vk-ai-connector-core' ), implode( __( ', ', 'vk-ai-connector-core' ), $explicit ) ) );
+			$sentences[] = sprintf( __( 'The following operations remain unavailable until enabled under AI Connections on your profile: %s.', 'vk-ai-connector-core' ), implode( $separator, $explicit ) );
 		}
-		// 同期パターンの注意は、公開中の記事の書き換えも任せているかで出し分ける.
-		if ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), 'update_pattern' ) ) {
-			if ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), 'live' ) ) {
-				$sentences[] = __( 'Rewriting a synced pattern immediately changes every page that uses it.', 'vk-ai-connector-core' );
-			} else {
-				$live_label = \VektorInc\AiConnectorCore\Permissions\AiPermissions::items()['live']['label'];
-				/* translators: %s: label of the permission to rewrite published posts. */
-				$sentences[] = str_replace( '%', '%%', sprintf( __( 'Published synced patterns cannot be rewritten until "%s" is also entrusted.', 'vk-ai-connector-core' ), $live_label ) );
-			}
-		}
-		if ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), 'term_delete' ) ) {
-			$sentences[] = __( 'Deleting terms such as categories and tags cannot be undone.', 'vk-ai-connector-core' );
-		}
-		if ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), 'reset_template' ) || \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), 'reset_template_part' ) ) {
-			$sentences[] = __( 'Resetting templates or template parts permanently deletes customizations and revision history and cannot be undone.', 'vk-ai-connector-core' );
-		}
-		if ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), 'update_block_widget' ) ) {
-			$sentences[] = __( 'Rewriting block widgets cannot be undone.', 'vk-ai-connector-core' );
-		}
-		if ( \VektorInc\AiConnectorCore\Permissions\AiPermissions::allows( get_current_user_id(), 'delete_widget' ) ) {
-			$sentences[] = __( 'Widgets removed by the AI are kept in Inactive Widgets and can be restored.', 'vk-ai-connector-core' );
-		}
-		$sentences[] = __( 'It cannot permanently delete posts or images.', 'vk-ai-connector-core' );
-		$sentences[] = __( 'You can disconnect it at any time from "AI Connections" on your profile screen.', 'vk-ai-connector-core' );
-		$sentences[] = __( 'You can review allowed operations under "AI Connections" on your profile screen.', 'vk-ai-connector-core' );
-		$sentences[] = __( 'If you do not recognize this request, choose "Deny".', 'vk-ai-connector-core' );
-		return self::vk_ai_connector_core_prevent_japanese_line_breaks( self::vk_ai_connector_core_join_sentences( $sentences ) );
+
+		// できないこと、元に戻せない操作、あとから変えるとき.
+		$sentences[] = $content['cannot'];
+		$sentences   = array_merge( $sentences, array_column( $content['irreversible'], 'sentence' ) );
+		$sentences[] = sprintf( $content['later'], $content['profile'] );
+
+		// 全体が書式として使われるため、差し込み先を持つ 2 文以外の % は文字として扱う.
+		$escape = static function ( $sentence ) {
+			return str_replace( '%', '%%', $sentence );
+		};
+		return self::vk_ai_connector_core_prevent_japanese_line_breaks(
+			self::vk_ai_connector_core_join_sentences(
+				array_merge(
+					array( $content['request'], $escape( $content['deny_hint'] ), $content['lead'] ),
+					array_map( $escape, $sentences )
+				)
+			)
+		);
 	}
+
+	/**
+	 * 許可画面の説明文がエスケープされる 1 回だけ、見出しと箇条書きのある HTML に差し替える.
+	 *
+	 * ライブラリの画面は説明文を esc_html() に通して出力するため、そのフィルターで差し替える.
+	 * このプラグインの説明文と完全に一致しない文字列には手を加えない.
+	 *
+	 * @param string $safe_text エスケープ済みの文字列.
+	 * @param string $text      エスケープ前の文字列.
+	 * @return string 説明文なら HTML の書式。それ以外と、組み立てに失敗したときは $safe_text のまま.
+	 * @internal
+	 */
+	public static function vk_ai_connector_core_filter_consent_html( $safe_text, $text ) {
+		if ( null === self::$consent || $text !== self::$consent['text'] ) {
+			return $safe_text;
+		}
+
+		// 組み立て中の esc_html() と、以後の出力に影響しないように、先にフィルターを外す.
+		$content       = self::$consent['content'];
+		self::$consent = null;
+		remove_filter( 'esc_html', array( self::class, 'vk_ai_connector_core_filter_consent_html' ), 10 );
+
+		// ライブラリは返り値を printf の書式に使うため、壊れた書式で画面が止まらないように先に試す.
+		try {
+			$html = OauthConsentMarkup::vk_ai_connector_core_render( $content );
+			if ( false === sprintf( $html, '', '', '' ) ) {
+				return $safe_text;
+			}
+		} catch ( \Throwable $error ) {
+			// 許可・拒否の操作を残すことを優先し、1 段落の文を表示する.
+			return $safe_text;
+		}
+		return $html;
+	}
+
 	/**
 	 * ライブラリの文言を、このプラグインの文言に差し替える.
 	 *
@@ -152,7 +298,14 @@ class OauthConsentText {
 
 		switch ( $text ) {
 			case '%1$s is requesting access to the MCP tools of %2$s on your behalf. If you approve this request, an application password (%3$s) will be created for your user and securely shared with %1$s. %1$s will then inherit your user\'s permissions on this website. You can revoke this access at any time by revoking the application password.':
-				return self::vk_ai_connector_core_get_consent_text();
+				// 画面はこの直後にこの文をエスケープするので、そのときに HTML へ差し替える.
+				$content       = self::vk_ai_connector_core_get_consent_content();
+				self::$consent = array(
+					'content' => $content,
+					'text'    => self::vk_ai_connector_core_format_paragraph( $content ),
+				);
+				add_filter( 'esc_html', array( self::class, 'vk_ai_connector_core_filter_consent_html' ), 10, 2 );
+				return self::$consent['text'];
 			case 'Authorize Access':
 				return __( 'Authorize Access', 'vk-ai-connector-core' );
 			case 'Authorize access to your site?':
