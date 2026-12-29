@@ -264,6 +264,8 @@ https://github.com/vektor-inc/vk-ai-connector-core の README「自分の道具�
 
 `register_item()` の引数は `group`、`group_label`、`label`、`note`、任意の `ability` と `default_denied`（省略時 false）です。`default_denied` が true の項目は、「すべて任せる」でもオンにするまで拒否します。無効化中のプラグインの設定は保持され、再有効化すると戻ります。
 
+`note` は、任せる操作の設定画面と、OAuth 許可画面の項目の下に表示されます。許可画面の「元に戻せない操作」の一覧には、追加した操作は載りません。元に戻せない操作は、その旨を `note` に書いてください（例: `削除したデータは元に戻せません。`）。
+
 キーの形式、予約語、文言と既定値の約束は [操作許可 API の仕様](docs/specification-tools.md#他プラグインの-ai-操作許可issue-45) を参照してください。確認用プラグインは `tests/fixtures/plugins/vk-ai-connector-core-permissions/` にあります。
 
 ### 接続画面を開ける能力を追加する

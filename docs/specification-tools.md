@@ -79,7 +79,7 @@ issue #7 では簡素さを優先して権限だけで判定しました。issue
 
 ## 変更するときの注意
 
-- 道具を足す・変えるときは、許可画面の説明文（`src/OAuth/OauthConsentText.php` の `vk_ai_connector_core_get_consent_text()`）と、`docs/specification-oauth.md` の「許可画面」の節も合わせて直す
+- 道具を足す・変えるときは、許可画面の内容（`src/OAuth/OauthConsentText.php` の `vk_ai_connector_core_get_consent_content()`。元に戻せない操作が増えた場合は「元に戻せない操作」の一覧にも加える）と、`docs/specification-oauth.md` の「許可画面」の節も合わせて直す
 
 ## 分類項目の操作（issue #35）
 
@@ -140,7 +140,7 @@ add_action( 'vk_ai_connector_core_permissions_init', static function () {
 
 プロフィールでは「すべて任せる」の直下に、初期拒否の項目だけを小さな表で表示します。選択表には目印を付けず、一括選択で初期拒否の項目も選びます。重複するチェックは JS で同期し、サーバーは all なら `vk_ai_permissions_explicit[]`、select なら `vk_ai_permissions_allowed[]` だけを採用するため、JS 無効でも矛盾しません。画面にない未登録キーは保存済みの値を保持します。
 
-OAuth 許可画面は登録済み全項目を列挙し、all の初期拒否項目はプロフィールでオンにする案内に分けます。記事と画像の完全削除は Core に道具がないため常に不可と表示し、分類の削除が許可される場合は取り消せない旨も表示します。他プラグイン独自の削除操作の可否は各項目を確認してください。接続一覧は登録済み項目だけを数え、all の例外がある場合は「すべて（n 件を除く）」と表示します。
+OAuth 許可画面は登録済み全項目を分類の見出し付きで列挙し、任せていない項目は「任せていない操作」に分けます。他プラグインの項目の `note` は、任せている場合に項目の下に出します。記事と画像の完全削除は Core に道具がないため常に不可と表示し、分類の削除が許可される場合は「元に戻せない操作」に表示します。「元に戻せない操作」の囲みには他プラグインの操作を載せないため、元に戻せない操作はその旨を `note` に書いてください。接続一覧は登録済み項目だけを数え、all の例外がある場合は「すべて（n 件を除く）」と表示します。
 
 確認用プラグインは `tests/fixtures/plugins/vk-ai-connector-core-permissions/`。テストではファイルを直接読み、登録一覧を各テストで作り直して他のテストへの影響を防ぎます。日本語翻訳は `.po` を編集し、gettext の `msgfmt` で `.mo` を生成します。
 

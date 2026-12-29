@@ -359,13 +359,13 @@ class PermissionItemsTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'The following operations remain unavailable until you enable them.', $html );
 		$text = OauthConsentText::vk_ai_connector_core_get_consent_text();
 		$this->assertStringContainsString( 'profile: メニューを公開する.', $text );
-		$this->assertStringNotContainsString( 'This site does not allow', $text );
+		$this->assertStringNotContainsString( 'The following operations are not entrusted', $text );
 		AiPermissions::save( $user_id, 'all', array( 'permission-fixture/publish' ) );
 		$this->assertSame( 'All', AiPermissions::summary( $user_id ) );
 		$this->assertStringNotContainsString( 'profile:', OauthConsentText::vk_ai_connector_core_get_consent_text() );
 		AiPermissions::save( $user_id, 'select', array( 'permission-fixture/edit', 'missing/edit' ) );
 		$this->assertSame( 'Some (1 of 27)', AiPermissions::summary( $user_id ) );
-		$this->assertStringContainsString( 'This site does not allow', OauthConsentText::vk_ai_connector_core_get_consent_text() );
+		$this->assertStringContainsString( 'The following operations are not entrusted', OauthConsentText::vk_ai_connector_core_get_consent_text() );
 	}
 
 	/**

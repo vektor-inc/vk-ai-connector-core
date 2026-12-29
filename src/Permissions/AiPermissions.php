@@ -176,7 +176,7 @@ class AiPermissions {
 					array(
 						__( 'Changes to synced patterns appear immediately on every page that uses them.', 'vk-ai-connector-core' ),
 						/* translators: %s: label of the permission to rewrite published posts. */
-						sprintf( __( 'To rewrite published synced patterns, also turn on "%s".', 'vk-ai-connector-core' ), __( 'Rewrite published posts', 'vk-ai-connector-core' ) ),
+						OauthConsentText::vk_ai_connector_core_fill_placeholder( __( 'To rewrite published synced patterns, also turn on "%s".', 'vk-ai-connector-core' ), __( 'Rewrite published posts', 'vk-ai-connector-core' ) ),
 					)
 				),
 			),
