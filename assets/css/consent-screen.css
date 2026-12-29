@@ -137,6 +137,10 @@ body {
 		padding: 24px;
 	}
 
+	.consent-card h1 {
+		margin-bottom: 16px;
+	}
+
 	/* カードの余白より節の区切りが広く見えないように詰める。
 	   説明文は、ライブラリの画面の下余白が残ると最初の区切り線の上だけ広くなる */
 	.scope-text {
