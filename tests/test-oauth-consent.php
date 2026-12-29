@@ -427,12 +427,12 @@ class OauthConsentTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * 関数 OauthConsentText::vk_ai_connector_core_filter_consent_html() のテスト（対象の限定）.
+	 * 関数 OauthConsentText::vk_ai_connector_core_filter_consent_output() のテスト（対象の限定）.
 	 *
 	 * @return void
 	 */
-	public function test_vk_ai_connector_core_filter_consent_html() {
-		$filter = array( OauthConsentText::class, 'vk_ai_connector_core_filter_consent_html' );
+	public function test_vk_ai_connector_core_filter_consent_output() {
+		$filter = array( OauthConsentText::class, 'vk_ai_connector_core_filter_consent_output' );
 
 		// 許可画面の外で同じ訳を引いて出力しても、HTML にならない.
 		$paragraph  = __( self::ORIGINAL, 'mcp-oauth' );
@@ -447,6 +447,8 @@ class OauthConsentTest extends WP_UnitTestCase {
 				'actual'              => esc_html__( self::ORIGINAL, 'mcp-oauth' ),
 			),
 		);
+		__( 'Verified publisher: %s', 'mcp-oauth' );
+		$this->assertFalse( has_filter( 'esc_html', $filter ), '画面の外で提供元の訳を引く: 登録しない' );
 		foreach ( $test_cases as $case ) {
 			$this->assertSame( $expected, $case['actual'], $case['test_condition_name'] );
 			$this->assertFalse( has_filter( 'esc_html', $filter ), $case['test_condition_name'] . ': 登録しない' );
@@ -564,42 +566,220 @@ class OauthConsentTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * 関数 OauthConsentText::vk_ai_connector_core_keep_placeholders() のテスト.
+	 * 翻訳した書式の受け付け方の表.
+	 *
+	 * 各行は、訳文の書式（format）と、差し込む値の数（1: 前置きと提供元、2: 依頼の文、3: 説明文全体）ごとの、そろえた後の書式（expected）.
+	 * 最後の printf は、そろえる前の書式を素の sprintf に渡した場合との関係（same: 同じ表示、error: 例外、differs: 別の表示）.
+	 *
+	 * @return array[] 条件名をキーにした、format, expected, printf の組.
+	 */
+	public function data_formats() {
+		$same  = array( 'same', 'same', 'same' );
+		$error = array( 'error', 'error', 'error' );
+		// 幅や型の指定はこの画面の文では使わないため、文字として扱う.
+		$differs = array( 'differs', 'differs', 'differs' );
+
+		// 値の数によらず同じ書式になる行.
+		$row = static function ( $format, $expected, $printf ) {
+			return array(
+				$format,
+				array(
+					1 => $expected,
+					2 => $expected,
+					3 => $expected,
+				),
+				$printf,
+			);
+		};
+
+		return array(
+			'%1$s => そのまま'                   => $row( '%1$s', '%1$s', $same ),
+			'番号なし 1 個 => %1$s'               => $row( '[%s]', '[%1$s]', $same ),
+			'番号なし 2 個 => 値が 1 つなら同じ値、複数なら順番' => array(
+				'%s / %s',
+				array(
+					1 => '%1$s / %1$s',
+					2 => '%1$s / %2$s',
+					3 => '%1$s / %2$s',
+				),
+				array( 'error', 'same', 'same' ),
+			),
+			'番号なしが引数より多い => 超えた分は文字'         => array(
+				'%s %s %s %s',
+				array(
+					1 => '%1$s %1$s %1$s %1$s',
+					2 => '%1$s %2$s %%s %%s',
+					3 => '%1$s %2$s %3$s %%s',
+				),
+				$error,
+			),
+			'番号付きの後に番号なし => 番号なしは 1 から'      => array(
+				'%2$s %s',
+				array(
+					1 => '%%2$s %1$s',
+					2 => '%2$s %1$s',
+					3 => '%2$s %1$s',
+				),
+				array( 'error', 'same', 'same' ),
+			),
+			'番号なしと番号付きの混在 => 別々に数える'         => array(
+				'%s %2$s %s',
+				array(
+					1 => '%1$s %%2$s %1$s',
+					2 => '%1$s %2$s %2$s',
+					3 => '%1$s %2$s %2$s',
+				),
+				array( 'error', 'same', 'same' ),
+			),
+			'%3$s => 値が 3 つのときだけ差し込み先'       => array(
+				'%3$s',
+				array(
+					1 => '%%3$s',
+					2 => '%%3$s',
+					3 => '%3$s',
+				),
+				array( 'error', 'error', 'same' ),
+			),
+			'%% => そのまま'                     => $row( '100%%', '100%%', $same ),
+			'%%s => 文字の %s'                  => $row( '%%s', '%%s', $same ),
+			'%%1$s => 文字の %1$s'              => $row( '%%1$s', '%%1$s', $same ),
+			'単独の % => 文字（printf は %b と解釈する）' => $row( 'a % b', 'a %% b', $differs ),
+			'文末の % => 文字'                    => $row( 'end %', 'end %%', $error ),
+			'100% => 文字'                     => $row( '100%', '100%%', $error ),
+			'(100%) => 文字'                   => $row( '(100%)', '(100%%)', $error ),
+			'差し込み先の後ろに (100%) => 差し込み先は残す'   => $row( '%1$s (100%)', '%1$s (100%%)', $error ),
+			'不正な指定子 => 文字'                   => $row( '%y', '%%y', $error ),
+			'範囲外の番号 => 文字'                   => $row( '%9$s', '%%9$s', $error ),
+			'2 桁の番号 => 文字'                   => $row( '%10$s', '%%10$s', $error ),
+			'番号 0 => 文字'                     => $row( '%0$s', '%%0$s', $error ),
+			'極端な幅指定 => 文字'                   => $row( '%99999999999s', '%%99999999999s', $error ),
+			'幅の指定 => 文字'                     => $row( '%1$10s', '%%1$10s', $differs ),
+			'別の型 => 文字'                      => $row( '%d', '%%d', $differs ),
+			'差し込み先が無い => そのまま'               => $row( 'no placeholder', 'no placeholder', $same ),
+		);
+	}
+
+	/**
+	 * 関数 OauthConsentText::vk_ai_connector_core_normalize_format() のテスト.
+	 *
+	 * @dataProvider data_formats
+	 *
+	 * @param string   $format   訳文の書式.
+	 * @param string[] $expected 差し込む値の数ごとの、そろえた後の書式.
+	 * @param string[] $printf   素の sprintf との関係.
+	 * @return void
+	 */
+	public function test_vk_ai_connector_core_normalize_format( $format, $expected, $printf ) {
+		foreach ( array( 1, 2, 3 ) as $count ) {
+			$name   = '差し込む値が ' . $count . ' 個';
+			$args   = array_slice( array( 'A', 'B', 'C' ), 0, $count );
+			$actual = OauthConsentText::vk_ai_connector_core_normalize_format( $format, $count );
+			$this->assertSame( $expected[ $count ], $actual, $name );
+			$this->assertSame( $actual, OauthConsentText::vk_ai_connector_core_normalize_format( $actual, $count ), $name . ': 2 回通しても同じ' );
+
+			// 素の printf を基準にして、同じになるかを確かめる.
+			$rendered = vsprintf( $actual, $args );
+			try {
+				$relation = vsprintf( $format, $args ) === $rendered ? 'same' : 'differs';
+			} catch ( \Throwable $error ) {
+				$relation = 'error';
+			}
+			$this->assertSame( $printf[ $count - 1 ], $relation, $name . ': printf との関係' );
+		}
+	}
+
+	/**
+	 * どの段階で訳文の書式が変わっても、実際の画面で説明と許可・拒否が出ることを確かめる.
+	 *
+	 * @dataProvider data_formats
+	 *
+	 * @param string   $format   訳文の書式.
+	 * @param string[] $expected 差し込む値の数ごとの、そろえた後の書式.
+	 * @return void
+	 */
+	public function test_vk_ai_connector_core_filter_consent_output_formats( $format, $expected ) {
+		$client = 'Claude Code';
+		$site   = 'サンプル工務店';
+		$badge  = '//div[@class="verified-badge"]';
+		$scope  = '(//p[@class="scope-text"])[1]';
+		$hint   = ' If you do not recognize this request, choose "Deny".';
+		$filter = array( OauthConsentText::class, 'vk_ai_connector_core_filter_consent_output' );
+
+		// このプラグインの訳を変える場合。原文、表示する場所、期待する文字列.
+		$cases = array(
+			'自分の訳: 依頼の文' => array( 'gettext', 'vk-ai-connector-core', '%1$s is asking to connect to %2$s on your behalf.', $scope, sprintf( $expected[2], $client, $site ) . $hint ),
+			'自分の訳: 前置き'  => array( 'gettext', 'vk-ai-connector-core', 'If you choose "Allow", %1$s can do the following, within the permissions of your user.', '//section[1]/p[1]', sprintf( $expected[1], $client ) ),
+			'自分の訳: 提供元'  => array( 'gettext', 'vk-ai-connector-core', 'Verified publisher: %s', $badge, sprintf( $expected[1], 'Example Inc.' ) ),
+		);
+		// ライブラリの原文の訳を、後から別のフィルターが変える場合.
+		foreach ( array( 'gettext', 'gettext_mcp-oauth', 'esc_html' ) as $hook ) {
+			$cases[ $hook . ': 説明文' ] = array( $hook, 'mcp-oauth', self::ORIGINAL, $scope, sprintf( $expected[3], $client, $site, $client ) );
+			$cases[ $hook . ': 提供元' ] = array( $hook, 'mcp-oauth', 'Verified publisher: %s', $badge, sprintf( $expected[1], 'Example Inc.' ) );
+		}
+
+		foreach ( $cases as $name => $case ) {
+			list( $hook, $domain, $original, $query, $display ) = $case;
+
+			// esc_html のフィルターには原文が渡らないため、画面に渡る訳で対象を見分ける.
+			$target  = 'esc_html' === $hook ? translate( $original, $domain ) : $original; // phpcs:ignore WordPress.WP.I18n -- テストで対象の訳を引くため.
+			$replace = static function ( $translation, $text ) use ( $hook, $domain, $target, $format ) {
+				if ( $text !== $target ) {
+					return $translation;
+				}
+				// gettext は全部の文言を通るため、テキストドメインも確かめる.
+				if ( 'gettext' === $hook && func_get_arg( 2 ) !== $domain ) {
+					return $translation;
+				}
+				return $format;
+			};
+			add_filter( $hook, $replace, 20, 3 );
+			$html = $this->render_screen( $client, null, 'Example Inc.' );
+			remove_filter( $hook, $replace, 20 );
+
+			$this->assert_form_usable( $html, $name );
+			$this->assertSame( array( trim( $display ) ), $this->texts( $html, $query ), $name );
+			$this->assertFalse( has_filter( 'esc_html', $filter ), $name . ': 登録が残らない' );
+		}
+	}
+
+	/**
+	 * 組み立てた HTML が不正な書式になった場合は、事前の確認で 1 段落の文に戻ることを確かめる.
 	 *
 	 * @return void
 	 */
-	public function test_vk_ai_connector_core_keep_placeholders() {
+	public function test_vk_ai_connector_core_filter_consent_output_invalid_html() {
 		$test_cases = array(
 			array(
-				'test_condition_name' => '許可した差し込み先 => そのまま',
-				'format'              => '%1$s to %2$s',
-				'expected'            => '%1$s to %2$s',
+				'test_condition_name' => '依頼の文のエスケープに範囲外の番号が足される => 1 段落',
+				'target'              => '%1$s is asking to connect to %2$s on your behalf.',
+				'suffix'              => ' %9$s',
 			),
 			array(
-				'test_condition_name' => '%% と単独の % => %%',
-				'format'              => '100%% 50% %',
-				'expected'            => '100%% 50%% %%',
-			),
-			array(
-				'test_condition_name' => '許可していない指定子 => 文字',
-				'format'              => '%s %3$s %d %',
-				'expected'            => '%%s %%3$s %%d %%',
-			),
-			array(
-				'test_condition_name' => '%% の直後の文字列 => 差し込み先にしない',
-				'format'              => '%%1$s',
-				'expected'            => '%%1$s',
+				'test_condition_name' => '前置きのエスケープに (100%) が足される => 1 段落',
+				'target'              => 'If you choose "Allow", %1$s can do the following, within the permissions of your user.',
+				'suffix'              => ' (100%)',
 			),
 		);
+
 		foreach ( $test_cases as $case ) {
-			$actual = OauthConsentText::vk_ai_connector_core_keep_placeholders(
-				$case['format'],
-				array(
-					'%1$s' => '%1$s',
-					'%2$s' => '%2$s',
-				)
-			);
-			$this->assertSame( $case['expected'], $actual, $case['test_condition_name'] );
+			$name    = $case['test_condition_name'];
+			$applied = 0;
+			// HTML の組み立ての中のエスケープだけに当たるフィルター.
+			$append = static function ( $safe_text, $text ) use ( $case, &$applied ) {
+				if ( $case['target'] !== $text ) {
+					return $safe_text;
+				}
+				++$applied;
+				return $safe_text . $case['suffix'];
+			};
+			add_filter( 'esc_html', $append, 20, 2 );
+			$html = $this->render_screen();
+			remove_filter( 'esc_html', $append, 20 );
+
+			$this->assertSame( 1, $applied, $name . ': HTML を組み立てた' );
+			$this->assert_form_usable( $html, $name );
+			$this->assertSame( array(), $this->texts( $html, '//section' ), $name );
+			$this->assertSame( array( 'Claude Code', 'サンプル工務店', 'Claude Code' ), $this->texts( $html, '//p[@class="scope-text"]/strong' ), $name . ': AI とサイトの名前' );
 		}
 	}
 
@@ -639,7 +819,7 @@ class OauthConsentTest extends WP_UnitTestCase {
 	 *
 	 * @return void
 	 */
-	public function test_vk_ai_connector_core_filter_consent_html_fallback() {
+	public function test_vk_ai_connector_core_filter_consent_output_fallback() {
 		// 画面ファイルの原文を 1 語変えた写しを描画する.
 		$html = $this->render_copied_screen( 'is requesting access', 'requests access' );
 		$this->assert_form_usable( $html, '原文が違う' );

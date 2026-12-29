@@ -17,11 +17,13 @@ namespace VektorInc\AiConnectorCore\OAuth;
  */
 class OauthConsentText {
 	/**
-	 * これから HTML に差し替える説明文。content は内容、text は 1 段落の文.
+	 * 次に許可画面がエスケープする出力の扱い.
+	 *
+	 * 差し込む値の数（count）を持つ。説明文の場合は、内容（content）と 1 段落の文（text）も持つ.
 	 *
 	 * @var array|null
 	 */
-	private static $consent;
+	private static $pending;
 
 	/**
 	 * このプラグインの翻訳ファイルを読み込む.
@@ -65,23 +67,34 @@ class OauthConsentText {
 	}
 
 	/**
-	 * 翻訳した書式のうち、指定した差し込み先と %% だけを残し、ほかの % は文字として扱う.
+	 * 翻訳した書式を、printf に渡しても例外にならない形にそろえる.
 	 *
-	 * 翻訳の書式が壊れていると、printf が例外を出して許可画面が途中で止まるため、書式として使う前に通す.
+	 * 残すのは %% と、差し込む値の数までの番号付き（%1$s など）。番号なしの %s は、値が 1 つなら %1$s に、
+	 * 複数なら出てきた順の番号にする。ほかの % は文字として扱う。何度通しても結果は変わらない.
 	 *
-	 * @param string   $format       翻訳した書式.
-	 * @param string[] $placeholders 残す差し込み先と、置き換え後の書き方の組.
+	 * @param string $format 翻訳した書式.
+	 * @param int    $count  差し込む値の数（9 まで）.
 	 * @return string printf に渡せる書式.
 	 * @internal
 	 */
-	public static function vk_ai_connector_core_keep_placeholders( $format, $placeholders ) {
-		// strtr は長い並びから一致させるため、単独の % は最後に扱われる.
-		return strtr(
-			$format,
-			$placeholders + array(
-				'%%' => '%%',
-				'%'  => '%%',
-			)
+	public static function vk_ai_connector_core_normalize_format( $format, $count ) {
+		$next = 0;
+		return preg_replace_callback(
+			'/%%|%([1-9])\$s|%s|%/',
+			static function ( $matches ) use ( $count, &$next ) {
+				if ( '%%' === $matches[0] || '%' === $matches[0] ) {
+					return '%%';
+				}
+				// 番号なしの %s は、printf と同じく番号付きとは別に数える.
+				if ( '%s' === $matches[0] ) {
+					$number = 1 === $count ? 1 : ++$next;
+				} else {
+					$number = (int) $matches[1];
+				}
+				// 値の数を超える差し込み先は、% を重ねて文字にする.
+				return $number <= $count ? '%' . $number . '$s' : '%' . $matches[0];
+			},
+			$format
 		);
 	}
 
@@ -138,7 +151,7 @@ class OauthConsentText {
 	 * 許可画面の説明文を 1 段落で返す.
 	 *
 	 * 許可を求めている AI の名前（%1$s）とサイトの名前（%2$s）を差し込む書式として返す.
-	 * 見出しと箇条書きの画面（vk_ai_connector_core_filter_consent_html）を組み立てられないときも、この文が表示される.
+	 * 見出しと箇条書きの画面（vk_ai_connector_core_filter_consent_output）を組み立てられないときも、この文が表示される.
 	 *
 	 * @return string 許可画面の説明文の書式.
 	 * @internal
@@ -237,19 +250,16 @@ class OauthConsentText {
 		}
 
 		return array(
-			'request'      => self::vk_ai_connector_core_keep_placeholders(
+			'request'      => self::vk_ai_connector_core_normalize_format(
 				/* translators: 1: AI name, 2: site name. */
 				__( '%1$s is asking to connect to %2$s on your behalf.', 'vk-ai-connector-core' ),
-				array(
-					'%1$s' => '%1$s',
-					'%2$s' => '%2$s',
-				)
+				2
 			),
 			'deny_hint'    => __( 'If you do not recognize this request, choose "Deny".', 'vk-ai-connector-core' ),
-			'lead'         => self::vk_ai_connector_core_keep_placeholders(
+			'lead'         => self::vk_ai_connector_core_normalize_format(
 				/* translators: %1$s: AI name. */
 				__( 'If you choose "Allow", %1$s can do the following, within the permissions of your user.', 'vk-ai-connector-core' ),
-				array( '%1$s' => '%1$s' )
+				1
 			),
 			'read'         => __( 'Read posts and patterns (including drafts) and site information', 'vk-ai-connector-core' ),
 			'allowed'      => $allowed,
@@ -325,38 +335,59 @@ class OauthConsentText {
 	}
 
 	/**
-	 * 許可画面の説明文がエスケープされる 1 回だけ、見出しと箇条書きのある HTML に差し替える.
+	 * 許可画面が次にエスケープする出力を、1 回だけ受け取るフィルターを登録する.
 	 *
-	 * ライブラリの画面は説明文を esc_html__() で出力するため、その中の esc_html() のフィルターで差し替える.
-	 * 対象は許可画面の説明文の出力だけで、このプラグインの説明文と完全に一致しない文字列には手を加えない.
+	 * @param int         $count   画面がその出力の書式に差し込む値の数.
+	 * @param array|null  $content 説明文の内容。説明文でなければ null.
+	 * @param string|null $text    説明文の 1 段落の文。説明文でなければ null.
+	 * @return void
+	 */
+	private static function vk_ai_connector_core_watch_consent_output( $count, $content = null, $text = null ) {
+		self::$pending = array(
+			'count'   => $count,
+			'content' => $content,
+			'text'    => $text,
+		);
+		// ほかのフィルターが文言を変えた後の文字列を受け取るため、いちばん後に実行する.
+		add_filter( 'esc_html', array( self::class, 'vk_ai_connector_core_filter_consent_output' ), PHP_INT_MAX, 2 );
+	}
+
+	/**
+	 * 許可画面が printf の書式に使う出力を、ライブラリへ返す直前に整える.
+	 *
+	 * ライブラリの画面は説明文と提供元の表示を esc_html__() で受け取るため、その中の esc_html() のフィルターで行う.
+	 * 説明文が 1 段落の文のままなら、見出しと箇条書きのある HTML に差し替える。それ以外は書式をそろえて返す.
 	 *
 	 * @param string $safe_text エスケープ済みの文字列.
 	 * @param string $text      エスケープ前の文字列.
-	 * @return string 許可画面の説明文なら HTML の書式。それ以外と、組み立てに失敗したときは $safe_text のまま.
+	 * @return string 許可画面の対象の出力なら、printf に渡せる書式。それ以外は $safe_text のまま.
 	 * @internal
 	 */
-	public static function vk_ai_connector_core_filter_consent_html( $safe_text, $text ) {
-		if ( null === self::$consent || ! self::vk_ai_connector_core_is_called_from_consent_screen( 'esc_html' ) ) {
+	public static function vk_ai_connector_core_filter_consent_output( $safe_text, $text ) {
+		if ( null === self::$pending || ! self::vk_ai_connector_core_is_called_from_consent_screen( 'esc_html' ) ) {
 			return $safe_text;
 		}
 
-		// 説明文の出力は 1 回なので、一致してもしなくても外す。組み立て中の esc_html() に影響しないように、先に外す.
-		$consent       = self::$consent;
-		self::$consent = null;
-		remove_filter( 'esc_html', array( self::class, 'vk_ai_connector_core_filter_consent_html' ), 10 );
-		if ( $text !== $consent['text'] ) {
-			return $safe_text;
+		// 対象の出力は 1 回なので、ここで外す。組み立て中の esc_html() に影響しないように、先に外す.
+		$pending       = self::$pending;
+		self::$pending = null;
+		remove_filter( 'esc_html', array( self::class, 'vk_ai_connector_core_filter_consent_output' ), PHP_INT_MAX );
+		$format = self::vk_ai_connector_core_normalize_format( $safe_text, $pending['count'] );
+
+		// 説明文以外と、ほかのフィルターが説明文を変えた場合は、整えた文をそのまま出す.
+		if ( null === $pending['content'] || $text !== $pending['text'] || _wp_specialchars( wp_check_invalid_utf8( $text ), ENT_QUOTES ) !== $safe_text ) {
+			return $format;
 		}
 
 		// ライブラリは返り値を printf の書式に使うため、壊れた書式で画面が止まらないように先に試す.
 		try {
-			$html = OauthConsentMarkup::vk_ai_connector_core_render( $consent['content'] );
+			$html = OauthConsentMarkup::vk_ai_connector_core_render( $pending['content'] );
 			if ( false === sprintf( $html, '', '', '' ) ) {
-				return $safe_text;
+				return $format;
 			}
 		} catch ( \Throwable $error ) {
 			// 許可・拒否の操作を残すことを優先し、1 段落の文を表示する.
-			return $safe_text;
+			return $format;
 		}
 		return $html;
 	}
@@ -383,13 +414,9 @@ class OauthConsentText {
 				$content   = self::vk_ai_connector_core_get_consent_content();
 				$paragraph = self::vk_ai_connector_core_format_paragraph( $content );
 
-				// 許可画面はこの直後にこの文をエスケープするので、そのときに HTML へ差し替える.
+				// 許可画面はこの直後にこの文をエスケープするので、そのときに HTML へ差し替える（差し込む値は 3 つ）.
 				if ( self::vk_ai_connector_core_is_called_from_consent_screen( 'translate' ) ) {
-					self::$consent = array(
-						'content' => $content,
-						'text'    => $paragraph,
-					);
-					add_filter( 'esc_html', array( self::class, 'vk_ai_connector_core_filter_consent_html' ), 10, 2 );
+					self::vk_ai_connector_core_watch_consent_output( 3, $content, $paragraph );
 				}
 				return $paragraph;
 			case 'Authorize Access':
@@ -397,15 +424,16 @@ class OauthConsentText {
 			case 'Authorize access to your site?':
 				return __( 'Allow this AI to connect to your site?', 'vk-ai-connector-core' );
 			case 'Verified publisher: %s':
-				// 画面は printf の書式に使い、値は 1 つだけなので、番号付きの差し込み先にそろえる.
-				return self::vk_ai_connector_core_keep_placeholders(
+				$publisher = self::vk_ai_connector_core_normalize_format(
 					/* translators: %s: publisher name */
 					__( 'Verified publisher: %s', 'vk-ai-connector-core' ),
-					array(
-						'%s'   => '%1$s',
-						'%1$s' => '%1$s',
-					)
+					1
 				);
+				// この文も画面が printf の書式に使うので、出力の直前にも整える.
+				if ( self::vk_ai_connector_core_is_called_from_consent_screen( 'translate' ) ) {
+					self::vk_ai_connector_core_watch_consent_output( 1 );
+				}
+				return $publisher;
 			case 'Allow':
 				return __( 'Allow', 'vk-ai-connector-core' );
 			case 'Deny':
