@@ -98,7 +98,7 @@ body {
 }
 
 .consent-warning p {
-	margin-top: 12px;
+	margin-top: 8px;
 }
 
 .consent-warning + .consent-section {
@@ -134,11 +134,33 @@ body {
 	}
 
 	.consent-card {
-		padding: 24px 20px;
+		padding: 24px;
+	}
+
+	/* カードの余白より節の区切りが広く見えないように詰める。
+	   説明文は、ライブラリの画面の下余白が残ると最初の区切り線の上だけ広くなる */
+	.scope-text {
+		margin-bottom: 16px;
+	}
+
+	.consent-section {
+		margin-top: 16px;
+		padding-top: 16px;
+	}
+
+	.consent-actions {
+		margin-top: 16px;
 	}
 
 	.group {
 		display: block;
+	}
+
+	/* 分類の前後は、見出しの行の高さが加わるため、節の区切りより詰める */
+	.groups,
+	.group + .group,
+	.after-groups {
+		margin-top: 12px;
 	}
 
 	.group h3 {
