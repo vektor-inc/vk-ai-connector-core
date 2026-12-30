@@ -94,7 +94,7 @@ PHPUnit は `npx wp-env run tests-cli --env-cwd="wp-content/plugins/$(basename "
 
 ## 自分の道具を追加する（他プラグインの開発者向け）
 
-VK AI Connector など、この Core を同梱したプラグインが有効なサイトでは、別のプラグインから AI 向けの道具を追加できます。接続（MCP・OAuth）を作る必要はありません。追加した操作は、プロフィールの「AI に任せる操作」と OAuth 許可画面に表示できます。WordPress 6.9 以上が必要です。
+VK AI Connector など、この Core を同梱したプラグインが有効なサイトでは、別のプラグインから AI 向けの道具を追加できます。接続（MCP・OAuth）を作る必要はありません。追加した操作は、プロフィールの「AI に任せる操作」（AI をつないでいるユーザーに表示）と OAuth 許可画面に表示できます。WordPress 6.9 以上が必要です。
 
 道具は、WordPress の Abilities API（プラグインが「できること」を登録する仕組み）のアビリティとして作ります。
 

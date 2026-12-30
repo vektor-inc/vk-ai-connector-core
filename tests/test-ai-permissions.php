@@ -166,6 +166,13 @@ class AiPermissionsTest extends WP_UnitTestCase {
 	public function test_render() {
 		$user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $user_id );
+		\WP_Application_Passwords::create_new_application_password(
+			$user_id,
+			array(
+				'name'   => 'Claude',
+				'app_id' => 'https://claude.ai/oauth/claude-code-client-metadata',
+			)
+		);
 		ob_start();
 		\VektorInc\AiConnectorCore\Permissions\PermissionsProfile::render( get_userdata( $user_id ) );
 		$output = ob_get_clean();
@@ -263,6 +270,13 @@ class AiPermissionsTest extends WP_UnitTestCase {
 	public function test_network_admin_does_not_render_or_save() {
 		$user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $user_id );
+		\WP_Application_Passwords::create_new_application_password(
+			$user_id,
+			array(
+				'name'   => 'Claude',
+				'app_id' => 'https://claude.ai/oauth/claude-code-client-metadata',
+			)
+		);
 		$previous_screen = get_current_screen();
 		set_current_screen( 'user-edit-network' );
 		ob_start();

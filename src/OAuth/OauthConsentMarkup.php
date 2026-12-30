@@ -77,15 +77,29 @@ class OauthConsentMarkup {
 		}
 
 		// あとから変えるとき.
-		$link  = '<a class="link" href="' . str_replace( '%', '%%', esc_url( admin_url( 'profile.php#vk-ai-connector-core-connections' ) ) ) . '" target="_blank" rel="noopener">';
-		$link .= OauthConsentText::vk_ai_connector_core_join_sentences(
-			array( self::escape( $content['profile'] ), self::escape( __( '(opens in a new tab)', 'vk-ai-connector-core' ) ) )
-		);
-		$link .= '</a>';
-		$body  = '<p>' . str_replace( '{profile}', $link, self::escape( OauthConsentText::vk_ai_connector_core_fill_placeholder( $content['later'], '{profile}' ) ) ) . '</p>';
+		$body  = '<p>' . str_replace( '{profile}', self::profile_reference( $content['profile'] ), self::escape( OauthConsentText::vk_ai_connector_core_fill_placeholder( $content['later'], '{profile}' ) ) ) . '</p>';
 		$html .= self::section( __( 'To change this later', 'vk-ai-connector-core' ), $body );
 
 		return $html . '<p class="consent-end">';
+	}
+
+	/**
+	 * プロフィール画面の「AI との接続」を指す部分を、printf の書式として返す.
+	 *
+	 * ログイン中のユーザーに接続が無いと、リンク先の欄が出ないため、文字だけにする.
+	 *
+	 * @param string $label 欄の呼び名.
+	 * @return string 接続があればリンク、無ければ文字だけ.
+	 */
+	private static function profile_reference( $label ) {
+		if ( ! OauthConnections::vk_ai_connector_core_has_connections( get_current_user_id() ) ) {
+			return self::escape( $label );
+		}
+		$link  = '<a class="link" href="' . str_replace( '%', '%%', esc_url( admin_url( 'profile.php#vk-ai-connector-core-connections' ) ) ) . '" target="_blank" rel="noopener">';
+		$link .= OauthConsentText::vk_ai_connector_core_join_sentences(
+			array( self::escape( $label ), self::escape( __( '(opens in a new tab)', 'vk-ai-connector-core' ) ) )
+		);
+		return $link . '</a>';
 	}
 
 	/**

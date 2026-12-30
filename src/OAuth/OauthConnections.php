@@ -196,6 +196,17 @@ class OauthConnections {
 	}
 
 	/**
+	 * 指定ユーザーに OAuth 接続が 1 件以上あるかを返す.
+	 *
+	 * @param int $user_id 接続の持ち主.
+	 * @return bool 接続があれば true。接続が無いか、扱う権限が無ければ false.
+	 * @internal
+	 */
+	public static function vk_ai_connector_core_has_connections( $user_id ) {
+		return array() !== self::vk_ai_connector_core_get_connections_of( $user_id );
+	}
+
+	/**
 	 * 接続を 1 件切る.
 	 *
 	 * 持ち主を扱える権限があり、かつ OAuth の接続であるものだけを削除する.

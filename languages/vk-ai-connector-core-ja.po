@@ -478,20 +478,8 @@ msgstr "通信そのものが失敗したため、確認できませんでした
 msgid "VK AI Connector"
 msgstr "VK AI Connector"
 
-msgid "This user has no connected AI."
-msgstr "このユーザーがつないでいる AI はありません。"
-
-msgid "To connect an AI, ask the administrator for connection instructions."
-msgstr "AI をつなぐには、管理者に接続の案内をたずねてください。"
-
 msgid "You are not allowed to access this page."
 msgstr "この画面を表示する権限がありません。"
-
-msgid "Learn how to connect an AI in %s."
-msgstr "AI のつなぎ方は「%s」で確認できます。"
-
-msgid "Settings > VK AI Connector"
-msgstr "設定 > VK AI Connector"
 
 msgid "Create or rewrite drafts"
 msgstr "下書きを作る・書き換える"

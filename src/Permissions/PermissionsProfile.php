@@ -7,6 +7,8 @@
 
 namespace VektorInc\AiConnectorCore\Permissions;
 
+use VektorInc\AiConnectorCore\OAuth\OauthConnections;
+
 /**
  * プロフィールの表示と保存。
  *
@@ -16,11 +18,16 @@ class PermissionsProfile {
 	/**
 	 * 対象ごとにまとめた操作許可表と一括選択ボタンを表示する。
 	 *
+	 * 表示対象のユーザーに OAuth 接続が無ければ何も出さない。
+	 *
 	 * @param \WP_User $user 表示中のユーザー.
 	 * @return void
 	 */
 	public static function render( $user ) {
 		if ( is_network_admin() || ! current_user_can( 'edit_user', $user->ID ) ) {
+			return;
+		}
+		if ( ! OauthConnections::vk_ai_connector_core_has_connections( $user->ID ) ) {
 			return;
 		}
 		$settings = AiPermissions::get( $user->ID );

@@ -231,6 +231,9 @@ class OauthConsentTest extends WP_UnitTestCase {
 			),
 		);
 
+		// プロフィール画面へのリンクは、接続がある人にだけ出る.
+		$this->connect_current_user();
+
 		foreach ( $test_cases as $case ) {
 			if ( $case['japanese'] ) {
 				$this->use_japanese();
@@ -245,6 +248,91 @@ class OauthConsentTest extends WP_UnitTestCase {
 			$this->assertSame( array( $case['link'] ), $this->texts( $html, '//a[@class="link"][@target="_blank"][@href="' . admin_url( 'profile.php#vk-ai-connector-core-connections' ) . '"]' ), $name );
 			$this->assertStringNotContainsString( "\u{2060}", implode( '', $this->xpath_texts_raw( $html, '//section' ) ), $name . ': HTML は CSS で禁則処理する' );
 			$this->assertStringContainsString( 'max-width: 600px;', $html, $name . ': カード幅' );
+		}
+	}
+
+	/**
+	 * 指定ユーザーに、アプリケーションパスワードを 1 件作る.
+	 *
+	 * @param int    $user_id ユーザー ID.
+	 * @param string $app_id  接続の app_id。空なら手で作ったもの.
+	 * @return void
+	 */
+	private function connect_user( $user_id, $app_id = 'https://claude.ai/oauth/claude-code-client-metadata' ) {
+		WP_Application_Passwords::create_new_application_password(
+			$user_id,
+			array(
+				'name'   => 'AI ' . wp_generate_password( 6, false ),
+				'app_id' => $app_id,
+			)
+		);
+	}
+
+	/**
+	 * ログイン中のユーザーに OAuth 接続を 1 件作る.
+	 *
+	 * @return void
+	 */
+	private function connect_current_user() {
+		$this->connect_user( get_current_user_id() );
+	}
+
+	/**
+	 * 関数 OauthConsentMarkup::vk_ai_connector_core_render() のテスト（プロフィール画面へのリンクの有無）.
+	 *
+	 * @return void
+	 */
+	public function test_vk_ai_connector_core_render_profile_link() {
+		$label      = '"AI Connections" on your profile screen';
+		$test_cases = array(
+			array(
+				'test_condition_name' => '本人の接続が無い => 文字だけ',
+				'own_app_ids'         => array(),
+				'other_connected'     => false,
+				'expected'            => false,
+			),
+			array(
+				'test_condition_name' => '手で作ったアプリケーションパスワードだけ => 文字だけ',
+				'own_app_ids'         => array( '' ),
+				'other_connected'     => false,
+				'expected'            => false,
+			),
+			array(
+				'test_condition_name' => 'ほかの人だけ接続あり => 文字だけ',
+				'own_app_ids'         => array(),
+				'other_connected'     => true,
+				'expected'            => false,
+			),
+			array(
+				'test_condition_name' => '本人の接続が 1 件 => リンク',
+				'own_app_ids'         => array( 'https://claude.ai/oauth/claude-code-client-metadata' ),
+				'other_connected'     => false,
+				'expected'            => true,
+			),
+			array(
+				'test_condition_name' => '本人の接続が 2 件 => リンク',
+				'own_app_ids'         => array( 'https://claude.ai/oauth/claude-code-client-metadata', 'https://example.com/client.json' ),
+				'other_connected'     => false,
+				'expected'            => true,
+			),
+		);
+
+		foreach ( $test_cases as $case ) {
+			$user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+			wp_set_current_user( $user_id );
+			foreach ( $case['own_app_ids'] as $app_id ) {
+				$this->connect_user( $user_id, $app_id );
+			}
+			if ( $case['other_connected'] ) {
+				$this->connect_user( self::factory()->user->create( array( 'role' => 'author' ) ) );
+			}
+			$html = $this->render_screen();
+			$name = $case['test_condition_name'];
+			$this->assert_form_usable( $html, $name );
+			$links = $this->texts( $html, '//a[@href="' . admin_url( 'profile.php#vk-ai-connector-core-connections' ) . '"]' );
+			$this->assertSame( $case['expected'] ? array( $label . ' (opens in a new tab)' ) : array(), $links, $name );
+			$this->assertStringContainsString( $label, implode( '', $this->texts( $html, '//section[last()]/p' ) ), $name . ': 文言は残る' );
+			$this->assertSame( $case['expected'], str_contains( $html, '(opens in a new tab)' ), $name . ': 新しいタブの案内' );
 		}
 	}
 
