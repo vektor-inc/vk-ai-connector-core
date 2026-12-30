@@ -225,32 +225,39 @@ class OauthConnectionsPage {
 	/**
 	 * 切断のあとに出すお知らせを、次の画面表示のために保存する.
 	 *
-	 * @param string $message お知らせの文.
-	 * @param string $type    お知らせの種類（success か error）.
+	 * @param array  $destination 戻り先（vk_ai_connector_core_get_return_destination() の戻り値）.
+	 * @param string $message     お知らせの文.
+	 * @param string $type        お知らせの種類（success・error・info）.
 	 * @return void
 	 * @internal
 	 */
-	public static function vk_ai_connector_core_set_connections_notice( $message, $type = 'success' ) {
+	public static function vk_ai_connector_core_set_connections_notice( $destination, $message, $type = 'success' ) {
 		set_transient(
 			'vk_ai_connector_core_notice_' . get_current_user_id(),
 			array(
 				'message' => $message,
 				'type'    => $type,
+				'screen'  => $destination['screen'],
+				'user_id' => $destination['user_id'],
 			),
 			MINUTE_IN_SECONDS
 		);
 	}
 
 	/**
-	 * 保存してあるお知らせを取り出して消す.
+	 * 表示中の画面に向けて保存してあるお知らせを取り出して消す.
 	 *
-	 * @return array|null message と type を持つ配列。無ければ null.
+	 * 画面の種類か対象ユーザーが違うお知らせは、戻り先の画面で出せるように残す.
+	 *
+	 * @param string $screen  表示中の画面の種類（settings・profile・user-edit）.
+	 * @param int    $user_id 表示中の対象ユーザー ID。設定画面は 0.
+	 * @return array|null message・type・screen・user_id を持つ配列。無ければ null.
 	 * @internal
 	 */
-	public static function vk_ai_connector_core_pop_connections_notice() {
+	public static function vk_ai_connector_core_pop_connections_notice( $screen, $user_id = 0 ) {
 		$key    = 'vk_ai_connector_core_notice_' . get_current_user_id();
 		$notice = get_transient( $key );
-		if ( ! is_array( $notice ) ) {
+		if ( ! is_array( $notice ) || ! isset( $notice['screen'], $notice['user_id'] ) || $screen !== $notice['screen'] || (int) $user_id !== (int) $notice['user_id'] ) {
 			return null;
 		}
 		delete_transient( $key );
@@ -273,16 +280,17 @@ class OauthConnectionsPage {
 		// nonce を確かめる.
 		check_admin_referer( 'vk_ai_connector_core_revoke_' . $uuid );
 
-		// 切って、結果をお知らせにする.
-		$result = \VektorInc\AiConnectorCore\OAuth\OauthConnections::vk_ai_connector_core_revoke_connection( $user_id, $uuid );
+		// 切って、結果を戻り先の画面向けのお知らせにする.
+		$result      = \VektorInc\AiConnectorCore\OAuth\OauthConnections::vk_ai_connector_core_revoke_connection( $user_id, $uuid );
+		$destination = self::vk_ai_connector_core_get_return_destination( $user_id );
 		if ( is_wp_error( $result ) ) {
-			self::vk_ai_connector_core_set_connections_notice( $result->get_error_message(), 'error' );
+			self::vk_ai_connector_core_set_connections_notice( $destination, $result->get_error_message(), 'error' );
 		} else {
 			/* translators: %s: AI name. */
-			self::vk_ai_connector_core_set_connections_notice( sprintf( __( 'Disconnected %s. To use it again, connect it again from the AI.', 'vk-ai-connector-core' ), $result ) );
+			self::vk_ai_connector_core_set_connections_notice( $destination, sprintf( __( 'Disconnected %s. To use it again, connect it again from the AI.', 'vk-ai-connector-core' ), $result ) );
 		}
 
-		wp_safe_redirect( self::vk_ai_connector_core_get_return_url( $user_id ) );
+		wp_safe_redirect( $destination['url'] );
 		exit;
 	}
 
@@ -296,23 +304,24 @@ class OauthConnectionsPage {
 		// nonce を確かめる.
 		check_admin_referer( 'vk_ai_connector_core_revoke_own_connections' );
 
-		// 切って、結果をお知らせにする.
-		$result = \VektorInc\AiConnectorCore\OAuth\OauthConnections::vk_ai_connector_core_revoke_own_connections();
+		// 切って、結果を戻り先の画面向けのお知らせにする.
+		$result      = \VektorInc\AiConnectorCore\OAuth\OauthConnections::vk_ai_connector_core_revoke_own_connections();
+		$destination = self::vk_ai_connector_core_get_return_destination( get_current_user_id() );
 		if ( is_wp_error( $result ) ) {
-			self::vk_ai_connector_core_set_connections_notice( $result->get_error_message(), 'error' );
+			self::vk_ai_connector_core_set_connections_notice( $destination, $result->get_error_message(), 'error' );
 		} elseif ( $result['failed'] > 0 && 0 === $result['revoked'] ) {
-			self::vk_ai_connector_core_set_connections_notice( __( 'Could not disconnect the connections. Please try again.', 'vk-ai-connector-core' ), 'error' );
+			self::vk_ai_connector_core_set_connections_notice( $destination, __( 'Could not disconnect the connections. Please try again.', 'vk-ai-connector-core' ), 'error' );
 		} elseif ( $result['failed'] > 0 ) {
 			/* translators: 1: number of connections disconnected, 2: number of connections that could not be disconnected. */
-			self::vk_ai_connector_core_set_connections_notice( sprintf( __( 'Disconnected %1$d, but %2$d could not be disconnected. Please try again.', 'vk-ai-connector-core' ), $result['revoked'], $result['failed'] ), 'error' );
+			self::vk_ai_connector_core_set_connections_notice( $destination, sprintf( __( 'Disconnected %1$d, but %2$d could not be disconnected. Please try again.', 'vk-ai-connector-core' ), $result['revoked'], $result['failed'] ), 'error' );
 		} elseif ( 0 === $result['revoked'] ) {
-			self::vk_ai_connector_core_set_connections_notice( __( 'There was no connection to disconnect.', 'vk-ai-connector-core' ), 'info' );
+			self::vk_ai_connector_core_set_connections_notice( $destination, __( 'There was no connection to disconnect.', 'vk-ai-connector-core' ), 'info' );
 		} else {
 			/* translators: %d: number of connections. */
-			self::vk_ai_connector_core_set_connections_notice( sprintf( _n( 'Disconnected %d AI. To use it again, connect it again from the AI.', 'Disconnected %d AIs. To use them again, connect them again from the AI.', $result['revoked'], 'vk-ai-connector-core' ), $result['revoked'] ) );
+			self::vk_ai_connector_core_set_connections_notice( $destination, sprintf( _n( 'Disconnected %d AI. To use it again, connect it again from the AI.', 'Disconnected %d AIs. To use them again, connect them again from the AI.', $result['revoked'], 'vk-ai-connector-core' ), $result['revoked'] ) );
 		}
 
-		wp_safe_redirect( self::vk_ai_connector_core_get_return_url( get_current_user_id() ) );
+		wp_safe_redirect( $destination['url'] );
 		exit;
 	}
 
@@ -416,7 +425,7 @@ class OauthConnectionsPage {
 		$address     = self::vk_ai_connector_core_get_connect_address();
 		$message     = self::vk_ai_connector_core_build_connect_message( wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ), $address, self::vk_ai_connector_core_get_oauth_issuer() );
 		$connections = \VektorInc\AiConnectorCore\OAuth\OauthConnections::vk_ai_connector_core_get_connections();
-		$notice      = self::vk_ai_connector_core_pop_connections_notice();
+		$notice      = self::vk_ai_connector_core_pop_connections_notice( 'settings' );
 
 		$is_admin  = current_user_can( 'manage_options' );
 		$show_user = $is_admin || current_user_can( 'edit_users' );
@@ -551,8 +560,8 @@ class OauthConnectionsPage {
 				</table>
 			</div>
 			<p><?php echo esc_html( OauthConsentText::vk_ai_connector_core_join_sentences( array( __( 'When the same AI name appears more than once, choose "Add note" and enter the account or device you connected.', 'vk-ai-connector-core' ), __( 'You can then tell the connections apart in the list.', 'vk-ai-connector-core' ) ) ) ); ?></p>
+			<p><?php echo esc_html( $show_user ? __( 'Entrusted operations are set per user and apply to every AI connected as that user. Choose Change to open AI Connections on the user’s profile.', 'vk-ai-connector-core' ) : __( 'Entrusted operations apply to every AI you connect. Choose Change to open AI Connections on your profile.', 'vk-ai-connector-core' ) ); ?></p>
 		<?php endif; ?>
-		<p><?php echo esc_html( $show_user ? __( 'Entrusted operations are set per user and apply to every AI connected as that user. Choose Change to open AI Connections on the user’s profile.', 'vk-ai-connector-core' ) : __( 'Entrusted operations apply to every AI you connect. Choose Change to open AI Connections on your profile.', 'vk-ai-connector-core' ) ); ?></p>
 
 			<?php \VektorInc\AiConnectorCore\Diagnostics\DiagnosticsSection::vk_ai_connector_core_render_diagnostics_section(); ?>
 	</div>
@@ -560,21 +569,56 @@ class OauthConnectionsPage {
 	}
 
 	/**
-	 * 切断後に戻す画面を、許可済みの種類から組み立てる。
+	 * 切断後の戻り先（URL と画面の種類）を、許可済みの種類から組み立てる。
+	 *
+	 * お知らせの保存先と実際の行き先が食い違わないように、両方をここでまとめて決める.
+	 *
+	 * @param int $user_id 接続の持ち主.
+	 * @return array url、screen（settings・profile・user-edit）、user_id（画面の対象ユーザー。設定画面は 0）を持つ配列。
+	 * @internal
+	 */
+	public static function vk_ai_connector_core_get_return_destination( $user_id ) {
+		$screen  = isset( $_REQUEST['return_screen'] ) ? sanitize_key( wp_unslash( $_REQUEST['return_screen'] ) ) : 'settings'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- 呼び出し元で nonce を検証する。
+		$user_id = absint( $user_id );
+
+		// ユーザー編集画面。自分の分は WordPress がプロフィールへ転送するため、プロフィールとして扱う.
+		if ( 'user-edit' === $screen && current_user_can( 'edit_user', $user_id ) ) {
+			if ( get_current_user_id() !== $user_id ) {
+				return array(
+					'url'     => admin_url( 'user-edit.php?user_id=' . $user_id . '#vk-ai-connector-core-connections' ),
+					'screen'  => 'user-edit',
+					'user_id' => $user_id,
+				);
+			}
+			$screen = 'profile';
+		}
+
+		// 接続画面を開ける人の、プロフィール以外からの操作は接続画面へ.
+		if ( 'profile' !== $screen && \VektorInc\AiConnectorCore\Core::can_access_connections_page() ) {
+			return array(
+				'url'     => \VektorInc\AiConnectorCore\Core::get_connections_url(),
+				'screen'  => 'settings',
+				'user_id' => 0,
+			);
+		}
+
+		// 残りは自分のプロフィール（接続の持ち主が別の人でも、行き先は自分の画面）.
+		return array(
+			'url'     => admin_url( 'profile.php#vk-ai-connector-core-connections' ),
+			'screen'  => 'profile',
+			'user_id' => get_current_user_id(),
+		);
+	}
+
+	/**
+	 * 切断後に戻す画面の URL を返す。
 	 *
 	 * @param int $user_id 接続の持ち主.
 	 * @return string 戻り先 URL。
 	 * @internal
 	 */
 	public static function vk_ai_connector_core_get_return_url( $user_id ) {
-		$screen = isset( $_REQUEST['return_screen'] ) ? sanitize_key( wp_unslash( $_REQUEST['return_screen'] ) ) : 'settings'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- 呼び出し元で nonce を検証する。
-		if ( 'profile' === $screen ) {
-			return admin_url( 'profile.php#vk-ai-connector-core-connections' );
-		}
-		if ( 'user-edit' === $screen && current_user_can( 'edit_user', $user_id ) ) {
-			return admin_url( 'user-edit.php?user_id=' . absint( $user_id ) . '#vk-ai-connector-core-connections' );
-		}
-		return \VektorInc\AiConnectorCore\Core::get_connections_url();
+		return self::vk_ai_connector_core_get_return_destination( $user_id )['url'];
 	}
 
 	/**
@@ -608,7 +652,8 @@ class OauthConnectionsPage {
 			return;
 		}
 		$has_connections = OauthConnections::vk_ai_connector_core_has_connections( $user->ID );
-		$notice          = self::vk_ai_connector_core_pop_connections_notice();
+		$is_own          = get_current_user_id() === $user->ID;
+		$notice          = self::vk_ai_connector_core_pop_connections_notice( $is_own ? 'profile' : 'user-edit', $user->ID );
 		if ( ! $has_connections && ! $notice ) {
 			return;
 		}
@@ -621,7 +666,6 @@ class OauthConnectionsPage {
 		if ( ! $has_connections ) {
 			return;
 		}
-		$is_own      = get_current_user_id() === $user->ID;
 		$connections = OauthConnections::vk_ai_connector_core_get_connections_of( $user->ID );
 		$bulk_url    = wp_nonce_url(
 			add_query_arg(
