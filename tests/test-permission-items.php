@@ -350,6 +350,13 @@ class PermissionItemsTest extends WP_UnitTestCase {
 	public function test_summary() {
 		$user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $user_id );
+		\WP_Application_Passwords::create_new_application_password(
+			$user_id,
+			array(
+				'name'   => 'Claude',
+				'app_id' => 'https://claude.ai/oauth/claude-code-client-metadata',
+			)
+		);
 		$this->assertSame( 'All (except 1)', AiPermissions::summary( $user_id ) );
 		ob_start();
 		PermissionsProfile::render( get_userdata( $user_id ) );

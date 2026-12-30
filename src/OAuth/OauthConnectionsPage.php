@@ -597,6 +597,8 @@ class OauthConnectionsPage {
 	/**
 	 * プロフィールの対象ユーザーの接続だけを表示する。
 	 *
+	 * 接続が無ければ何も出さない。切断直後のお知らせがあるときは、見出しとお知らせだけを出す.
+	 *
 	 * @param \WP_User $user 表示中のユーザー.
 	 * @return void
 	 * @internal
@@ -605,9 +607,22 @@ class OauthConnectionsPage {
 		if ( ! $user instanceof \WP_User || ! OauthConnections::vk_ai_connector_core_can_manage_connections_of( $user->ID ) ) {
 			return;
 		}
+		$has_connections = OauthConnections::vk_ai_connector_core_has_connections( $user->ID );
+		$notice          = self::vk_ai_connector_core_pop_connections_notice();
+		if ( ! $has_connections && ! $notice ) {
+			return;
+		}
+		?>
+		<h2 id="vk-ai-connector-core-connections"><?php esc_html_e( 'AI Connections', 'vk-ai-connector-core' ); ?></h2>
+		<?php if ( $notice ) : ?>
+			<div class="notice notice-<?php echo esc_attr( $notice['type'] ); ?> inline" role="status"><p><?php echo esc_html( $notice['message'] ); ?></p></div>
+		<?php endif; ?>
+		<?php
+		if ( ! $has_connections ) {
+			return;
+		}
 		$is_own      = get_current_user_id() === $user->ID;
 		$connections = OauthConnections::vk_ai_connector_core_get_connections_of( $user->ID );
-		$notice      = self::vk_ai_connector_core_pop_connections_notice();
 		$bulk_url    = wp_nonce_url(
 			add_query_arg(
 				array(
@@ -619,20 +634,7 @@ class OauthConnectionsPage {
 			'vk_ai_connector_core_revoke_own_connections'
 		);
 		?>
-		<h2 id="vk-ai-connector-core-connections"><?php esc_html_e( 'AI Connections', 'vk-ai-connector-core' ); ?></h2>
-		<?php if ( $notice ) : ?>
-			<div class="notice notice-<?php echo esc_attr( $notice['type'] ); ?> inline" role="status"><p><?php echo esc_html( $notice['message'] ); ?></p></div>
-		<?php endif; ?>
 		<div class="vk-ai-connector-core-connections">
-		<?php if ( empty( $connections ) ) : ?>
-			<p><?php echo esc_html( $is_own ? __( 'No AI is connected yet.', 'vk-ai-connector-core' ) : __( 'This user has no connected AI.', 'vk-ai-connector-core' ) ); ?></p>
-			<?php if ( $is_own && \VektorInc\AiConnectorCore\Core::can_access_connections_page() ) : ?>
-				<p><?php printf( /* translators: %s: link to VK AI Connector settings. */ esc_html__( 'Learn how to connect an AI in %s.', 'vk-ai-connector-core' ), '<a href="' . esc_url( \VektorInc\AiConnectorCore\Core::get_connections_url() ) . '">' . esc_html( current_user_can( 'manage_options' ) ? __( 'Settings > VK AI Connector', 'vk-ai-connector-core' ) : __( 'VK AI Connector', 'vk-ai-connector-core' ) ) . '</a>' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- リンクの各要素をエスケープ済み。 ?></p>
-			<?php endif; ?>
-			<?php if ( $is_own && ! \VektorInc\AiConnectorCore\Core::can_access_connections_page() ) : ?>
-				<p><?php esc_html_e( 'To connect an AI, ask the administrator for connection instructions.', 'vk-ai-connector-core' ); ?></p>
-			<?php endif; ?>
-		<?php else : ?>
 			<div class="vk-ai-connector-core-table-wrap" role="region" tabindex="0" aria-label="<?php esc_attr_e( 'List of connected AI', 'vk-ai-connector-core' ); ?>">
 			<table class="widefat striped vk-ai-connector-core-table"><thead><tr>
 				<th scope="col"><?php esc_html_e( 'AI name', 'vk-ai-connector-core' ); ?></th>
@@ -649,7 +651,6 @@ class OauthConnectionsPage {
 			<?php if ( $is_own && count( $connections ) >= 2 ) : ?>
 				<p><a class="button vk-ai-connector-core-revoke" data-confirm="<?php esc_attr_e( 'Disconnect all of your AI connections? These AI will no longer be able to use your site.', 'vk-ai-connector-core' ); ?>" href="<?php echo esc_url( $bulk_url ); ?>"><?php esc_html_e( 'Disconnect all of my connections', 'vk-ai-connector-core' ); ?></a></p>
 			<?php endif; ?>
-		<?php endif; ?>
 		</div>
 		<?php
 	}

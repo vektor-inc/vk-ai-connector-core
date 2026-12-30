@@ -730,25 +730,19 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * 関数 \VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_profile_connections() のテスト（空の状態・自分の分）.
+	 * 関数 \VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_profile_connections() のテスト（自分の分）.
 	 *
 	 * @return void
 	 */
 	public function test_vk_ai_connector_core_render_profile_connections_own() {
 		$user_id = self::factory()->user->create( array( 'role' => 'author' ) );
-		wp_set_current_user( $user_id );
-		ob_start();
-		\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_profile_connections( get_userdata( $user_id ) );
-		$html = ob_get_clean();
-		$this->assertStringContainsString( '<h2 id="vk-ai-connector-core-connections">', $html );
-		$this->assertStringContainsString( 'No AI is connected yet.', $html );
-		$this->assertStringContainsString( 'ask the administrator', $html );
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-		ob_start();
-		\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_profile_connections( get_userdata( get_current_user_id() ) );
-		$admin_html = ob_get_clean();
-		$this->assertStringContainsString( 'Learn how to connect an AI in', $admin_html );
-		$this->assertStringContainsString( \VektorInc\AiConnectorCore\Core::get_connections_url(), $admin_html );
+		// 接続が無ければ、管理者かどうかによらず何も出さない.
+		foreach ( array( $user_id, self::factory()->user->create( array( 'role' => 'administrator' ) ) ) as $unconnected_id ) {
+			wp_set_current_user( $unconnected_id );
+			ob_start();
+			\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_profile_connections( get_userdata( $unconnected_id ) );
+			$this->assertSame( '', ob_get_clean() );
+		}
 		wp_set_current_user( $user_id );
 		$this->create_password( $user_id, 'Claude' );
 		$this->create_password( $user_id, 'Codex' );
@@ -1058,6 +1052,233 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'return_screen=user-edit', $html );
 		$this->assertStringNotContainsString( '<form', $html );
 		$this->assertStringNotContainsString( 'vk_ai_connector_core_revoke_own_connections', $html );
+	}
+
+	/**
+	 * プロフィール系の画面に出る AI の欄を、フック経由でまとめて取り出す.
+	 *
+	 * @param int $user_id 表示対象のユーザー ID.
+	 * @return string 出力された HTML.
+	 */
+	private function render_profile_sections( $user_id ) {
+		ob_start();
+		do_action( get_current_user_id() === $user_id ? 'show_user_profile' : 'edit_user_profile', get_userdata( $user_id ) );
+		return ob_get_clean();
+	}
+
+	/**
+	 * 関数 \VektorInc\AiConnectorCore\OAuth\OauthConnections::vk_ai_connector_core_has_connections() のテスト.
+	 *
+	 * @return void
+	 */
+	public function test_vk_ai_connector_core_has_connections() {
+		$test_cases = array(
+			array(
+				'test_condition_name' => '接続なし => false',
+				'app_ids'             => array(),
+				'expected'            => false,
+			),
+			array(
+				'test_condition_name' => '手で作ったアプリケーションパスワードだけ => false',
+				'app_ids'             => array( '' ),
+				'expected'            => false,
+			),
+			array(
+				'test_condition_name' => 'OAuth 接続が 1 件 => true',
+				'app_ids'             => array( self::CLAUDE_ID ),
+				'expected'            => true,
+			),
+			array(
+				'test_condition_name' => '手で作ったものと OAuth 接続 => true',
+				'app_ids'             => array( '', self::CLAUDE_ID ),
+				'expected'            => true,
+			),
+		);
+		foreach ( $test_cases as $case ) {
+			$user_id = self::factory()->user->create( array( 'role' => 'author' ) );
+			wp_set_current_user( $user_id );
+			foreach ( $case['app_ids'] as $index => $app_id ) {
+				$this->create_password( $user_id, 'AI ' . $index, $app_id );
+			}
+			$this->assertSame( $case['expected'], \VektorInc\AiConnectorCore\OAuth\OauthConnections::vk_ai_connector_core_has_connections( $user_id ), $case['test_condition_name'] );
+		}
+	}
+
+	/**
+	 * プロフィールとユーザー編集画面の AI の欄は、表示対象のユーザーの接続の有無で出し分ける.
+	 *
+	 * @return void
+	 */
+	public function test_profile_sections_by_connection_state() {
+		$test_cases = array(
+			array(
+				'test_condition_name' => '未接続の本人 => 出さない',
+				'viewer_role'         => 'author',
+				'is_own'              => true,
+				'viewer_apps'         => array(),
+				'target_apps'         => array(),
+				'expected'            => false,
+			),
+			array(
+				'test_condition_name' => '管理者が未接続の他ユーザーを編集 => 出さない',
+				'viewer_role'         => 'administrator',
+				'is_own'              => false,
+				'viewer_apps'         => array(),
+				'target_apps'         => array(),
+				'expected'            => false,
+			),
+			array(
+				'test_condition_name' => '未接続の管理者本人 => 出さない',
+				'viewer_role'         => 'administrator',
+				'is_own'              => true,
+				'viewer_apps'         => array(),
+				'target_apps'         => array(),
+				'expected'            => false,
+			),
+			array(
+				'test_condition_name' => '手で作ったアプリケーションパスワードだけ => 出さない',
+				'viewer_role'         => 'author',
+				'is_own'              => true,
+				'viewer_apps'         => array( '' ),
+				'target_apps'         => array(),
+				'expected'            => false,
+			),
+			array(
+				'test_condition_name' => '本人の接続が 1 件 => 出す',
+				'viewer_role'         => 'author',
+				'is_own'              => true,
+				'viewer_apps'         => array( self::CLAUDE_ID ),
+				'target_apps'         => array(),
+				'expected'            => true,
+			),
+			array(
+				'test_condition_name' => '閲覧者は接続あり・対象は未接続 => 出さない',
+				'viewer_role'         => 'administrator',
+				'is_own'              => false,
+				'viewer_apps'         => array( self::CLAUDE_ID ),
+				'target_apps'         => array(),
+				'expected'            => false,
+			),
+			array(
+				'test_condition_name' => '閲覧者は未接続・対象は接続あり => 出す',
+				'viewer_role'         => 'administrator',
+				'is_own'              => false,
+				'viewer_apps'         => array(),
+				'target_apps'         => array( self::CLAUDE_ID ),
+				'expected'            => true,
+			),
+		);
+		foreach ( $test_cases as $case ) {
+			// 閲覧者と対象を作り、それぞれの接続を用意する.
+			$viewer_id = self::factory()->user->create( array( 'role' => $case['viewer_role'] ) );
+			$target_id = $case['is_own'] ? $viewer_id : self::factory()->user->create( array( 'role' => 'author' ) );
+			foreach ( $case['viewer_apps'] as $app_id ) {
+				$this->create_password( $viewer_id, 'Viewer AI', $app_id );
+			}
+			foreach ( $case['target_apps'] as $app_id ) {
+				$this->create_password( $target_id, 'Target AI', $app_id );
+			}
+			wp_set_current_user( $viewer_id );
+
+			$html = $this->render_profile_sections( $target_id );
+			$name = $case['test_condition_name'];
+			if ( $case['expected'] ) {
+				$this->assertStringContainsString( '<h2 id="vk-ai-connector-core-connections">', $html, $name );
+				$this->assertStringContainsString( 'name="vk_ai_permissions_mode"', $html, $name );
+			} else {
+				$this->assertSame( '', $html, $name );
+			}
+		}
+	}
+
+	/**
+	 * 最後の 1 件を切った直後は見出しとお知らせだけを出し、次の表示では何も出さない.
+	 *
+	 * @return void
+	 */
+	public function test_profile_sections_after_last_disconnect() {
+		$test_cases = array(
+			array(
+				'test_condition_name' => '本人のプロフィールで最後の接続を切る',
+				'viewer_role'         => 'author',
+				'is_own'              => true,
+			),
+			array(
+				'test_condition_name' => '管理者が他ユーザーの最後の接続を切る',
+				'viewer_role'         => 'administrator',
+				'is_own'              => false,
+			),
+		);
+		$this->make_die_and_redirect_throw();
+		foreach ( $test_cases as $case ) {
+			$name      = $case['test_condition_name'];
+			$viewer_id = self::factory()->user->create( array( 'role' => $case['viewer_role'] ) );
+			$target_id = $case['is_own'] ? $viewer_id : self::factory()->user->create( array( 'role' => 'author' ) );
+			$uuid      = $this->create_password( $target_id, 'Claude' );
+			wp_set_current_user( $viewer_id );
+
+			// 切断の送信を再現する.
+			$_REQUEST = array(
+				'user_id'       => $target_id,
+				'uuid'          => $uuid,
+				'return_screen' => $case['is_own'] ? 'profile' : 'user-edit',
+				'_wpnonce'      => wp_create_nonce( 'vk_ai_connector_core_revoke_' . $uuid ),
+			);
+			try {
+				\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_handle_revoke_connection();
+				$this->fail( '切断処理後は転送される' );
+			} catch ( RuntimeException $e ) {
+				$this->assertStringContainsString( '#vk-ai-connector-core-connections', $e->getMessage(), $name );
+			}
+			$_REQUEST = array();
+
+			$html = $this->render_profile_sections( $target_id );
+			$this->assertStringContainsString( '<h2 id="vk-ai-connector-core-connections">', $html, $name );
+			$this->assertStringContainsString( 'Disconnected Claude.', $html, $name );
+			$this->assertStringNotContainsString( 'No AI is connected yet.', $html, $name );
+			$this->assertStringNotContainsString( 'This user has no connected AI.', $html, $name );
+			$this->assertStringNotContainsString( '<div class="vk-ai-connector-core-connections">', $html, $name );
+			$this->assertStringNotContainsString( 'vk_ai_permissions', $html, $name );
+			$this->assertSame( '', $this->render_profile_sections( $target_id ), $name . ': 2 回目の表示' );
+		}
+	}
+
+	/**
+	 * 欄が無い状態でプロフィールを更新しても、保存済みの「AI に任せる操作」は残る.
+	 *
+	 * @return void
+	 */
+	public function test_profile_update_without_fields_keeps_permissions() {
+		$permissions = \VektorInc\AiConnectorCore\Permissions\AiPermissions::class;
+		$test_cases  = array(
+			array(
+				'test_condition_name' => '本人の更新',
+				'viewer_role'         => 'author',
+				'is_own'              => true,
+				'hook'                => 'personal_options_update',
+			),
+			array(
+				'test_condition_name' => '管理者による他ユーザーの更新',
+				'viewer_role'         => 'administrator',
+				'is_own'              => false,
+				'hook'                => 'edit_user_profile_update',
+			),
+		);
+		foreach ( $test_cases as $case ) {
+			$viewer_id = self::factory()->user->create( array( 'role' => $case['viewer_role'] ) );
+			$target_id = $case['is_own'] ? $viewer_id : self::factory()->user->create( array( 'role' => 'author' ) );
+			wp_set_current_user( $viewer_id );
+			$permissions::save( $target_id, 'select', array( 'image' ) );
+			$before = $permissions::get( $target_id );
+			// WordPress 本体のメールアドレス確認が email を読むため、今の値を送る.
+			$_POST = array(
+				'email'   => wp_get_current_user()->user_email,
+				'user_id' => $target_id,
+			);
+			do_action( $case['hook'], $target_id );
+			$_POST = array();
+			$this->assertSame( $before, $permissions::get( $target_id ), $case['test_condition_name'] );
+		}
 	}
 
 	/**
@@ -1408,13 +1629,10 @@ class OauthConnectionsTest extends WP_UnitTestCase {
 			$this->assertNull( \VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_redirect_legacy_page(), '許可済みの本人のプロフィール画面は転送されない' );
 			unset( $_GET['page'] );
 
-			// 空のプロフィール案内は追加能力の入口へ誘導する.
+			// 接続が無いプロフィールには、追加能力の利用者にも欄を出さない.
 			ob_start();
 			\VektorInc\AiConnectorCore\OAuth\OauthConnectionsPage::vk_ai_connector_core_render_profile_connections( wp_get_current_user() );
-			$html = ob_get_clean();
-			$this->assertStringContainsString( 'Learn how to connect an AI in', $html );
-			$this->assertStringContainsString( 'profile.php?page=vk-ai-connector-core-connections', $html );
-			$this->assertStringNotContainsString( 'Settings &gt;', $html );
+			$this->assertSame( '', ob_get_clean() );
 
 			// ユーザー列と本人の変更導線を別々に検証する.
 			$this->create_password( $user_id, 'Store AI' );
